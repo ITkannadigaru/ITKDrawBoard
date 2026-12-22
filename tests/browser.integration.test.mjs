@@ -175,6 +175,34 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
     assert.equal(await evaluate('!!document.querySelector("#library-icons")'), false);
     await evaluate('document.querySelector("#library-tab-icons").click()');
     await waitFor('!!document.querySelector("#library-icons")');
+
+    await evaluate('document.querySelector("#library-tab-templates").click()');
+    await waitFor('!!document.querySelector("#library-templates button[draggable=true]")');
+    await evaluate(`(() => {
+      const canvas = document.querySelector("canvas.excalidraw__canvas.interactive");
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData("application/x-itkdraw-starter-template", "AI system");
+      const options = {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer,
+        clientX: 1000,
+        clientY: 600,
+      };
+      canvas.dispatchEvent(new DragEvent("dragover", options));
+      canvas.dispatchEvent(new DragEvent("drop", options));
+    })()`);
+    await waitFor(`(async () => {
+      const board = await ${readBoard};
+      const page = board?.pages.find((page) => page.id === board.activePageId);
+      return !!page?.scene && JSON.parse(page.scene).elements.some((element) => element.type === "text" && element.text === "User prompt");
+    })()`);
+    const droppedBoard = await evaluate(readBoard);
+    const droppedPage = droppedBoard.pages.find((page) => page.id === droppedBoard.activePageId);
+    assert.ok(
+      JSON.parse(droppedPage.scene).elements.some((element) => element.type === "text" && element.text === "User prompt"),
+      "Dragging a starter template onto the canvas must insert its diagram",
+    );
   } finally {
     socket?.close();
     chrome.kill("SIGTERM");
