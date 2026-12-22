@@ -10,6 +10,7 @@ let kubernetesIcons;
 let findKubernetesIcon;
 let loadLocalAwsIcons;
 let wrapIconLabel;
+let jpegDimensions;
 
 before(async () => {
   server = await createServer({
@@ -24,6 +25,7 @@ before(async () => {
     await server.ssrLoadModule("/src/kubernetesIcons.ts"));
   ({ loadLocalAwsIcons } = await server.ssrLoadModule("/src/localAwsIcons.ts"));
   ({ wrapIconLabel } = await server.ssrLoadModule("/src/iconLabels.ts"));
+  ({ jpegDimensions } = await server.ssrLoadModule("/src/exportDimensions.ts"));
 });
 
 after(async () => {
@@ -97,4 +99,19 @@ test("long icon names wrap without losing words", () => {
     "Elastic Load\nBalancing -\nApplication Load\nBalancer",
   );
   assert.equal(wrapIconLabel("OneVeryLongWord", 4, measure), "OneVeryLongWord");
+});
+
+test("JPEG exports scale up while respecting side and pixel limits", () => {
+  assert.deepEqual(jpegDimensions(600, 400), { width: 2400, height: 1600, scale: 4 });
+  const small = jpegDimensions(120, 100);
+  assert.equal(small.width, 2048);
+  assert.ok(small.height >= 1706);
+  assert.equal(jpegDimensions(162.1787109375, 200.2).height, 2048);
+  const wide = jpegDimensions(5000, 1000);
+  assert.ok(wide.width <= 8192);
+  assert.ok(wide.width * wide.height <= 16_000_000);
+  const square = jpegDimensions(3000, 3000);
+  assert.equal(square.width, 4000);
+  assert.equal(square.height, 4000);
+  assert.throws(() => jpegDimensions(0, 100), /invalid dimensions/);
 });

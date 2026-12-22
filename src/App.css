@@ -712,8 +712,68 @@
 .app-shell.is-presenting .writing-toolbar,
 .app-shell.is-presenting .presentation-entry,
 .app-shell.is-presenting .pages-bar,
-.app-shell.is-presenting .canvas-colors {
+.app-shell.is-presenting .canvas-colors,
+.app-shell.is-presenting .export-menu {
   display: none;
+}
+
+.export-menu {
+  position: fixed;
+  right: 16px;
+  bottom: 160px;
+  z-index: 19;
+  display: grid;
+  justify-items: end;
+  font: 12px/1.3 Inter, "Segoe UI", sans-serif;
+}
+
+.export-menu > button,
+.export-menu__options {
+  border: 1px solid #343c4a;
+  border-radius: 12px;
+  color: #e2e8f0;
+  background: #191c24;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 28%);
+}
+
+.export-menu > button {
+  min-height: 36px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.export-menu__options {
+  position: absolute;
+  right: 0;
+  bottom: 44px;
+  display: grid;
+  width: 205px;
+  gap: 5px;
+  padding: 8px;
+}
+
+.export-menu__options button {
+  padding: 8px;
+  border: 1px solid #303642;
+  border-radius: 8px;
+  color: #e2e8f0;
+  background: #20242d;
+  text-align: left;
+  cursor: pointer;
+}
+
+.export-menu button:hover:not(:disabled) {
+  border-color: #38bdf8;
+}
+
+.export-menu button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.export-menu__options small {
+  padding: 3px 4px;
+  color: #a1aab8;
 }
 
 .app-error {

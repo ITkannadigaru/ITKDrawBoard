@@ -68,6 +68,15 @@ Existing drawings are unchanged: icons previously inserted as images must be
 inserted again to edit their shapes. Official SVG logos remain images and cannot
 be recolored with Excalidraw's shape controls.
 
+Use **Export** to save the current page as a high-quality JPEG (at least 2048
+pixels on the longest side and normally 4×, limited to 8192 pixels per side
+and 16 megapixels). **PDF · all pages** opens
+the system print dialog: choose **Save as PDF** to include every page, including
+blank pages. PDF pages use A4 landscape and preserve vector artwork and text
+where supported by the print system; embedded images retain their source
+resolution. JPEG and PDF exports preserve page backgrounds but do not include
+the visual grid. Exports are flattened and are not editable board backups.
+
 ### Logo attribution and usage
 
 - Kubernetes architecture icons are from the

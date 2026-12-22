@@ -35,6 +35,7 @@ import { technologyIcons } from "./technologyIcons";
 import { findKubernetesIcon, kubernetesIcons } from "./kubernetesIcons";
 import { loadLocalAwsIcons } from "./localAwsIcons";
 import { wrapIconLabel } from "./iconLabels";
+import { exportCurrentJpeg, printAllPages } from "./exportBoard";
 
 type IconEntry = {
   id: string;
@@ -1081,6 +1082,9 @@ export default function App() {
   const [presentationError, setPresentationError] = useState<string | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState("Loading board");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const saveIconPreferences = useCallback((next: IconPreferences) => {
     iconPreferencesRef.current = next;
@@ -1114,6 +1118,22 @@ export default function App() {
       })
       .catch((error: unknown) => setLibraryError(error instanceof Error ? error.message : String(error)));
   }, [api, saveIconPreferences]);
+
+  const exportBoard = useCallback(async (format: "jpeg" | "pdf") => {
+    const current = boardRef.current;
+    if (!api || !current) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      if (format === "jpeg") await exportCurrentJpeg(current, api);
+      else await printAllPages(current, api);
+      setExportOpen(false);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setExporting(false);
+    }
+  }, [api]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1526,6 +1546,27 @@ export default function App() {
           />
           <WritingToolbar api={api} elements={elements} selectedIds={selectedIds} />
           <CanvasColors api={api} color={canvasColor} gridStyle={activeGridStyle} onGridStyleChange={changeGridStyle} />
+          <div className="export-menu">
+            <button
+              aria-expanded={exportOpen}
+              disabled={exporting}
+              onClick={() => setExportOpen((open) => !open)}
+              type="button"
+            >
+              {exporting ? "Preparing export…" : "Export"}
+            </button>
+            {exportOpen && (
+              <div className="export-menu__options">
+                <button disabled={exporting} onClick={() => void exportBoard("jpeg")} type="button">
+                  JPEG · current page
+                </button>
+                <button disabled={exporting} onClick={() => void exportBoard("pdf")} type="button">
+                  PDF · all pages
+                </button>
+                <small>For PDF, choose Save as PDF in the print dialog.</small>
+              </div>
+            )}
+          </div>
           <div className="presentation-entry">
             <button
               onClick={() => {
@@ -1573,6 +1614,12 @@ export default function App() {
         <p className="app-error" role="alert">
           Icon library: {libraryError}
           <button onClick={() => setLibraryError(null)} type="button" aria-label="Dismiss icon library error">×</button>
+        </p>
+      )}
+      {exportError && (
+        <p className="app-error" role="alert">
+          Export failed: {exportError}
+          <button onClick={() => setExportError(null)} type="button" aria-label="Dismiss export error">×</button>
         </p>
       )}
       {presentationError && (
