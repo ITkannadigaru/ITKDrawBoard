@@ -862,6 +862,23 @@ export default function App() {
     [savePendingScene],
   );
 
+  const handleExcalidrawAPI = useCallback((excalidrawApi: ExcalidrawAPI) => {
+    setApi(excalidrawApi);
+    if (loadingRef.current) {
+      return;
+    }
+
+    loadingRef.current = true;
+    void loadDefaultIconLibraries(excalidrawApi)
+      .then(setIcons)
+      .catch((error: unknown) => {
+        loadingRef.current = false;
+        setLibraryError(
+          error instanceof Error ? error.message : String(error),
+        );
+      });
+  }, []);
+
   const setPresentationMode = (presenting: boolean) => {
     setIsPresenting(presenting);
     api?.updateScene({
@@ -905,22 +922,7 @@ export default function App() {
         initialData={loadInitialData}
         onChange={handleCanvasChange}
         theme="dark"
-        excalidrawAPI={(api) => {
-          setApi(api);
-          if (loadingRef.current) {
-            return;
-          }
-
-          loadingRef.current = true;
-          void loadDefaultIconLibraries(api)
-            .then(setIcons)
-            .catch((error: unknown) => {
-              loadingRef.current = false;
-              setLibraryError(
-                error instanceof Error ? error.message : String(error),
-              );
-            });
-        }}
+        excalidrawAPI={handleExcalidrawAPI}
       />
       {api && icons.length > 0 && (
         <TeachingStudio api={api} icons={icons} />
