@@ -372,8 +372,8 @@
 
 .teaching-studio__panel {
   top: 60px;
-  right: 16px;
-  left: auto;
+  right: auto;
+  left: 16px;
   width: min(420px, calc(100vw - 32px));
   max-height: calc(100vh - 76px);
   gap: 18px;
@@ -755,9 +755,9 @@
 
   .teaching-studio__panel {
     top: 110px;
-    right: 8px;
-    left: 8px;
-    width: auto;
+    right: auto;
+    left: 12px;
+    width: min(420px, calc(100vw - 24px));
     max-height: calc(100vh - 120px);
   }
 
@@ -807,7 +807,8 @@
 
   .teaching-studio__panel {
     top: 110px;
-    right: 12px;
+    right: auto;
+    left: 12px;
   }
 
   .presentation-entry {
