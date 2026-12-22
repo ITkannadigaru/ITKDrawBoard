@@ -57,10 +57,13 @@ For personal use, import an AWS icon package downloaded from
 node scripts/import-local-aws-icons.mjs "/path/to/Icon-package"
 ```
 
-The imported files live in `public/local-aws-icons/`, which Git ignores. The
-development server can use them locally. Normal production builds exclude them
-so they cannot accidentally be included in the GitHub Pages deployment. To
-include them in a personal desktop build, use
+The imported files live in `public/local-aws-icons/`. The development server
+can use them locally. Normal production builds exclude them by default; the
+GitHub Pages workflow explicitly includes the AWS, Azure, and local brand icon
+collections from `public/`, so updates appear after the change is merged to
+`main` and the deployment completes. The Pages site is public; review the
+applicable licenses and brand guidelines before publishing these collections.
+To include AWS icons in a personal desktop build, use
 `ITKDRAW_INCLUDE_LOCAL_AWS=1 npm run desktop:build:mac`; do not redistribute
 that build without permission. The local AWS SVGs insert as images.
 When the local collection is available, it replaces the legacy AWS entries in
@@ -73,13 +76,13 @@ For personal use, import an Azure icon package containing an `Icons` directory:
 node scripts/import-local-azure-icons.mjs "/path/to/Azure_Public_Service_Icons"
 ```
 
-The SVGs are stored in Git-ignored `public/local-azure-icons/`. They appear in
-the Azure category and replace the legacy Microsoft Azure collection while
-available; otherwise the legacy icons remain. Normal builds exclude these files.
+The SVGs are stored in `public/local-azure-icons/`. They appear in the Azure
+category and replace the legacy Microsoft Azure collection while available;
+otherwise the legacy icons remain. Normal builds exclude these files.
 Review the package's Microsoft terms before sharing a build containing them.
 
 User-supplied ChatGPT, GitHub, Claude, GitHub Actions, Terraform, and Docker PNGs can be
-kept in the Git-ignored `public/local-brand-icons/` directory. Its
+kept in the `public/local-brand-icons/` directory. Its
 `manifest.json` maps `chatgpt`, `github`, `claude`, `github-actions`,
 `terraform`, and `docker` to PNG filenames in that directory. The supplied GitHub image already
 contains its name, so it is inserted without an extra label. Other local images
@@ -92,8 +95,8 @@ build containing all three local collections, run:
 ITKDRAW_INCLUDE_LOCAL_AWS=1 ITKDRAW_INCLUDE_LOCAL_AZURE=1 ITKDRAW_INCLUDE_LOCAL_BRAND_ICONS=1 npm run desktop:build:mac
 ```
 
-These local images are not included when pushing the repository; review their
-rights and brand guidelines before sharing any build containing them.
+These local images are included in the GitHub Pages deployment. Review their
+rights and brand guidelines before publishing them.
 
 Technology entries without verified artwork are labeled **Logo unavailable**
 and insert a text label instead. The older collections are still available and
