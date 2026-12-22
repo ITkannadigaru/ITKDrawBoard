@@ -5,9 +5,159 @@ TypeScript, Vite, and Excalidraw. The desktop shell uses Tauri 2 and the native
 macOS WebView; it does not bundle Chromium.
 
 The existing Excalidraw canvas and local icon libraries remain the application
-frontend. The current board is persisted in the WebView's IndexedDB. Project
+frontend. Create and switch between independent pages using the page dropdown; rename
+the current page in its name field, or remove it with the delete button. Pages
+and their drawings are saved locally in the browser or desktop WebView's
+IndexedDB. Existing single-board data is preserved as the first page. Local
+storage is tied to the browser or WebView and is not synced or backed up; use
+Excalidraw's export to keep copies of important drawings. Project
 folders, external-drive-backed project storage, and recovery tools are not yet
 implemented.
+
+For GitHub Pages, set **Settings → Pages → Build and deployment → Source** to
+**GitHub Actions**. The deployment workflow builds the app on pushes to `main`;
+publishing the repository root directly serves unbuilt source and will not work.
+
+Open **Icons & templates** to browse the bundled icon collections, search or
+filter them, and click an icon or drag it onto the current page. Use **Show
+more icons** to browse beyond the first results. Search also understands common
+aliases. Star an entry for **Favorites**; **Recently used** tracks insertions.
+Both lists are stored locally in the browser or desktop WebView.
+In **My architecture templates**, name and save the entire current page, then
+select and insert a copy on any page. Templates include embedded images and are
+stored in the same local IndexedDB as the pages. They are not synced or backed
+up; deleting a template does not affect drawings already inserted.
+Newly inserted icons include an editable name beneath the artwork, grouped
+with it so they move together. Editable icon names use Cascadia Code by default.
+New pages start with a black canvas and white stroke; existing pages retain
+their saved settings. Icons that already contain their name do not
+receive a duplicate label. Existing drawings are not changed.
+The arrowhead controls show separate grids of available styles for the start
+and end of an arrow. When you select the arrow tool, new arrows default to a
+flat start and a filled triangle end; either end can be changed.
+Select a curved arrow and choose **Shape curve** to drag its points and segment
+handles; choose **Done shaping** or press Escape to finish.
+For example, search `load balancer`, `loadbalancer`, `ELB`, `ALB`, or `NLB`
+to find the corresponding AWS load-balancing icons.
+
+The Kubernetes catalog uses the official architecture icons, with full names and
+common aliases. These SVG icons insert as images; existing drawings and the
+editable legacy icons in Excalidraw's native library are unchanged.
+
+For personal use, import an AWS icon package downloaded from
+[AWS Architecture Icons](https://aws.amazon.com/architecture/icons/):
+
+```sh
+node scripts/import-local-aws-icons.mjs "/path/to/Icon-package"
+```
+
+The imported files live in `public/local-aws-icons/`, which Git ignores. The
+development server can use them locally. Normal production builds exclude them
+so they cannot accidentally be included in the GitHub Pages deployment. To
+include them in a personal desktop build, use
+`ITKDRAW_INCLUDE_LOCAL_AWS=1 npm run desktop:build:mac`; do not redistribute
+that build without permission. The local AWS SVGs insert as images.
+When the local collection is available, it replaces the legacy AWS entries in
+the icon browser and the automatically loaded Excalidraw library. Builds without
+the local package retain the legacy AWS entries.
+
+For personal use, import an Azure icon package containing an `Icons` directory:
+
+```sh
+node scripts/import-local-azure-icons.mjs "/path/to/Azure_Public_Service_Icons"
+```
+
+The SVGs are stored in Git-ignored `public/local-azure-icons/`. They appear in
+the Azure category and replace the legacy Microsoft Azure collection while
+available; otherwise the legacy icons remain. Normal builds exclude these files.
+Review the package's Microsoft terms before sharing a build containing them.
+
+User-supplied ChatGPT, GitHub, Claude, GitHub Actions, Terraform, and Docker PNGs can be
+kept in the Git-ignored `public/local-brand-icons/` directory. Its
+`manifest.json` maps `chatgpt`, `github`, `claude`, `github-actions`,
+`terraform`, and `docker` to PNG filenames in that directory. The supplied GitHub image already
+contains its name, so it is inserted without an extra label. Other local images
+receive an editable label. Existing board items are not changed.
+
+Local brand images are excluded from normal builds. For a personal desktop
+build containing all three local collections, run:
+
+```sh
+ITKDRAW_INCLUDE_LOCAL_AWS=1 ITKDRAW_INCLUDE_LOCAL_AZURE=1 ITKDRAW_INCLUDE_LOCAL_BRAND_ICONS=1 npm run desktop:build:mac
+```
+
+These local images are not included when pushing the repository; review their
+rights and brand guidelines before sharing any build containing them.
+
+Technology entries without verified artwork are labeled **Logo unavailable**
+and insert a text label instead. The older collections are still available and
+marked **Legacy**; their artwork has not been independently reviewed for
+licensing. Duplicate names within a legacy category are shown once in the
+custom browser; the original collections remain in Excalidraw's library.
+
+Without local artwork, ChatGPT and Claude remain text-only entries, as do
+GitHub Copilot and Visual Studio Code:
+their respective [OpenAI](https://openai.com/brand/),
+[Anthropic](https://www.anthropic.com/legal/trademark-guidelines),
+[GitHub](https://brand.github.com/foundations/logo) and
+[Visual Studio Code](https://code.visualstudio.com/brand) guidelines do not
+establish permission to redistribute their logos in this app.
+
+Newly inserted legacy artwork uses grouped Excalidraw shapes. Select the group
+to change its fill or stroke; double-click to edit individual shapes. A
+transparent group anchor preserves a single bounding shape for the artwork.
+Group-wide fill or stroke changes also apply to that anchor; edit an individual
+shape when you want to recolor just part of an icon.
+Existing drawings are unchanged: icons previously inserted as images must be
+inserted again to edit their shapes. Official SVG logos remain images and cannot
+be recolored with Excalidraw's shape controls.
+
+Use **Export** to save the current page as a high-quality JPEG (at least 2048
+pixels on the longest side and normally 4×, limited to 8192 pixels per side
+and 16 megapixels). **PDF · all pages** opens
+the system print dialog: choose **Save as PDF** to include every page, including
+blank pages. PDF pages use A4 landscape and preserve vector artwork and text
+where supported by the print system; embedded images retain their source
+resolution. JPEG and PDF exports preserve page backgrounds but do not include
+the visual grid. Exports are flattened and are not editable board backups.
+
+### Logo attribution and usage
+
+- Kubernetes architecture icons are from the
+  [Kubernetes community icon set](https://github.com/kubernetes/community/tree/b7bb7d7c98dbdd362c4c4a631c1c1046ff404617/icons),
+  licensed under [Apache 2.0](public/third-party-licenses/kubernetes-community-apache-2.0.txt).
+  They are unmodified. Kubernetes trademarks are subject to the
+  [Linux Foundation trademark guidelines](https://www.linuxfoundation.org/legal/trademark-usage).
+- Hugging Face's color icon is from [Lobe Icons](https://github.com/lobehub/lobe-icons),
+  copyright 2023 LobeHub, under the [MIT license](public/third-party-licenses/lobe-icons.txt).
+  Hugging Face provides [brand assets for use in projects](https://huggingface.co/brand);
+  its name and marks belong to their owner.
+- Jenkins artwork is by the [Jenkins project](https://www.jenkins.io/),
+  [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The original
+  [logo.svg](https://get.jenkins.io/art/jenkins-logo/logo.svg) is unmodified.
+  Attribution is required when displaying it, including in exported diagrams.
+- Kubernetes, Helm, containerd, Prometheus and Argo artwork is taken unmodified from
+  the [CNCF artwork repository](https://github.com/cncf/artwork/tree/61532d8121546117e3383c3c1654a22c9eec49a7/projects)
+  under its [artwork terms](https://github.com/cncf/artwork/blob/61532d8121546117e3383c3c1654a22c9eec49a7/LICENSE.md)
+  and the [Linux Foundation trademark guidelines](https://www.linuxfoundation.org/legal/trademark-usage).
+  For Kubernetes, Helm, containerd and Prometheus, an official black or white
+  variant is chosen when inserting, according to the canvas background; it does
+  not change if the background changes later. Argo represents the project, not
+  a distinct Argo CD logo.
+- Tekton artwork is the unmodified color variant from the
+  [Continuous Delivery Foundation artwork repository](https://github.com/cdfoundation/artwork/tree/3e748ca9cf9c3136a4a571f7655271b568c16a64/tekton/icon/color),
+  under its [artwork terms](https://github.com/cdfoundation/artwork/blob/3e748ca9cf9c3136a4a571f7655271b568c16a64/LICENSE.md).
+
+All marks belong to their respective owners; inclusion does not imply
+affiliation or endorsement. Review each brand's current terms and attribution
+requirements before redistributing exported diagrams. To add artwork, update
+`src/technologyIcons.ts` only after verifying its license and usage terms.
+
+Use **Canvas & grid** to choose a background preset or custom color for the
+current page. This does not change the colors of existing drawings. Choose no
+grid, visual dots, or Excalidraw's line grid with snapping. Snapping and the
+native line grid are linked; selecting dots turns snapping off. Dots are a
+visual overlay and can appear over drawings. Grid settings are saved per page.
 
 ## Requirements
 

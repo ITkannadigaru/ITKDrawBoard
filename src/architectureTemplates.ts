@@ -3,17 +3,24 @@ import {
   convertToExcalidrawElements,
   FONT_FAMILY,
   getCommonBounds,
+  getDataURL,
 } from "@excalidraw/excalidraw";
 import type {
   ExcalidrawArrowElement,
   ExcalidrawElement,
+  FileId,
 } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawAPI } from "./excalidrawTypes";
+import { loadLocalPng } from "./localPng";
 
 type ArchitectureIcon = {
   category: string;
   name: string;
-  item: { elements: readonly ExcalidrawElement[] };
+  item?: { elements: readonly ExcalidrawElement[]; name?: string };
+  svgUrl?: string;
+  imageUrl?: string;
+  labelInImage?: boolean;
+  keywords: readonly string[];
 };
 
 type Placement = {
@@ -55,9 +62,13 @@ function findIcon(
     icons.find(
       (icon) =>
         (!category || icon.category === category) &&
-        desiredNames.has(normalize(icon.name)),
+        (desiredNames.has(normalize(icon.name)) ||
+          Boolean(icon.item?.name && desiredNames.has(normalize(icon.item.name))) ||
+          icon.keywords.some((keyword) => desiredNames.has(normalize(keyword)))),
     ) ??
-    icons.find((icon) => desiredNames.has(normalize(icon.name)))
+    icons.find((icon) => desiredNames.has(normalize(icon.name)) ||
+      Boolean(icon.item?.name && desiredNames.has(normalize(icon.item.name))) ||
+      icon.keywords.some((keyword) => desiredNames.has(normalize(keyword))))
   );
 }
 
@@ -68,6 +79,7 @@ function createText(
   width: number,
   fontSize = 14,
   color = "#F1F5F9",
+  fontFamily: number = FONT_FAMILY.Helvetica,
 ) {
   return convertToExcalidrawElements([
     {
@@ -78,7 +90,7 @@ function createText(
       height: Math.max(28, fontSize * 2),
       text,
       fontSize,
-      fontFamily: FONT_FAMILY.Helvetica,
+      fontFamily,
       strokeColor: color,
       backgroundColor: "transparent",
       textAlign: "center",
@@ -198,7 +210,54 @@ function cloneIconElements(
   }));
 }
 
-function createNode(placement: Placement): DiagramNode {
+type TemplateImage = { id: FileId; width: number; height: number };
+
+async function prepareTemplateImages(
+  api: ExcalidrawAPI,
+  placements: readonly Placement[],
+  isCurrentPage: () => boolean,
+) {
+  const pngUrls = new Set(placements.flatMap(({ icon }) => icon?.imageUrl ? [icon.imageUrl] : []));
+  const urls = [...new Set(placements.flatMap(({ icon }) => {
+    const url = icon?.imageUrl ?? icon?.svgUrl;
+    return url ? [url] : [];
+  }))];
+  const images = await Promise.all(urls.map(async (url) => {
+    if (pngUrls.has(url)) {
+      const png = await loadLocalPng(url);
+      const scale = 66 / Math.max(png.width, png.height);
+      const id = crypto.randomUUID() as FileId;
+      return {
+        url,
+        image: { id, width: png.width * scale, height: png.height * scale },
+        file: { id, dataURL: png.dataURL, mimeType: png.mimeType, created: Date.now() },
+      };
+    }
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Could not load template icon: ${response.status}`);
+    const svg = await response.text();
+    const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+    if (root.localName !== "svg" || root.querySelector("parsererror")) {
+      throw new Error("A template icon is not a valid SVG.");
+    }
+    const viewBox = root.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+    const sourceWidth = viewBox?.[2] ?? Number.parseFloat(root.getAttribute("width") ?? "");
+    const sourceHeight = viewBox?.[3] ?? Number.parseFloat(root.getAttribute("height") ?? "");
+    const hasDimensions = sourceWidth > 0 && sourceHeight > 0;
+    const scale = hasDimensions ? 66 / Math.max(sourceWidth, sourceHeight) : 1;
+    const id = crypto.randomUUID() as FileId;
+    return {
+      url,
+      image: { id, width: hasDimensions ? sourceWidth * scale : 66, height: hasDimensions ? sourceHeight * scale : 66 },
+      file: { id, dataURL: await getDataURL(new Blob([svg], { type: "image/svg+xml" })), mimeType: "image/svg+xml" as const, created: Date.now() },
+    };
+  }));
+  if (!isCurrentPage()) throw new Error("The page changed before the template could be inserted.");
+  api.addFiles(images.map(({ file }) => file));
+  return new Map(images.map(({ url, image }) => [url, image]));
+}
+
+function createNode(placement: Placement, images: ReadonlyMap<string, TemplateImage>): DiagramNode {
   const groupId = crypto.randomUUID();
   if (placement.icon) {
     const anchor = convertToExcalidrawElements([
@@ -221,20 +280,31 @@ function createNode(placement: Placement): DiagramNode {
     }
 
     const groupedAnchor = { ...anchor, groupIds: [groupId] };
-    const artwork = cloneIconElements(
-      placement.icon.item.elements,
-      placement.x,
-      placement.y,
-      groupId,
-    );
-    const label = createText(
-      placement.label,
-      placement.x - 78,
-      placement.y + 42,
-      156,
-      13,
-      "#E2E8F0",
-    ).map((element) => ({ ...element, groupIds: [groupId] }));
+    const imageUrl = placement.icon.imageUrl ?? placement.icon.svgUrl;
+    const image = imageUrl ? images.get(imageUrl) : undefined;
+    if (imageUrl && !image) throw new Error(`Unable to load ${placement.label}.`);
+    const artwork = image
+      ? convertToExcalidrawElements([{
+          type: "image",
+          x: placement.x - image.width / 2,
+          y: placement.y - image.height / 2,
+          width: image.width,
+          height: image.height,
+          fileId: image.id,
+          status: "saved",
+        }]).map((element) => ({ ...element, groupIds: [groupId] }))
+      : cloneIconElements(placement.icon.item?.elements ?? [], placement.x, placement.y, groupId);
+    const label = placement.icon.labelInImage && normalize(placement.label) === normalize(placement.icon.name)
+      ? []
+      : createText(
+          placement.label,
+          placement.x - 78,
+          placement.y + 42,
+          156,
+          13,
+          "#E2E8F0",
+          FONT_FAMILY.Cascadia,
+        ).map((element) => ({ ...element, groupIds: [groupId] }));
 
     return {
       key: placement.key,
@@ -396,9 +466,10 @@ function addTemplate(
   api.scrollToContent(elements, { fitToContent: true, duration: 350 });
 }
 
-function addGitOpsPipeline(
+async function addGitOpsPipeline(
   api: ExcalidrawAPI,
   icons: readonly ArchitectureIcon[],
+  isCurrentPage: () => boolean,
 ) {
   const { width, height, scrollX, scrollY, zoom } = api.getAppState();
   const centerX = (width / 2 - scrollX) / zoom.value;
@@ -429,7 +500,7 @@ function addGitOpsPipeline(
       {
         key: `${service}-ci`,
         label: "CI · build & test",
-        icon: findIcon(icons, ["CodePipeline"], "AWS"),
+        icon: findIcon(icons, ["AWS CodePipeline", "CodePipeline"], "AWS"),
         x: centerX - 190,
         y: centerY + offsetY,
       },
@@ -481,7 +552,8 @@ function addGitOpsPipeline(
     },
   );
 
-  const nodes = placements.map(createNode);
+  const images = await prepareTemplateImages(api, placements, isCurrentPage);
+  const nodes = placements.map((placement) => createNode(placement, images));
   const connections: Connection[] = [];
   for (const { service } of rows) {
     connections.push(
@@ -543,9 +615,10 @@ function addGitOpsPipeline(
   addTemplate(api, nodes, labels, connections);
 }
 
-function addAwsKubernetesArchitecture(
+async function addAwsKubernetesArchitecture(
   api: ExcalidrawAPI,
   icons: readonly ArchitectureIcon[],
+  isCurrentPage: () => boolean,
 ) {
   const { width, height, scrollX, scrollY, zoom } = api.getAppState();
   const centerX = (width / 2 - scrollX) / zoom.value;
@@ -568,6 +641,7 @@ function addAwsKubernetesArchitecture(
     {
       key: "terraform",
       label: "Terraform · provision",
+      icon: findIcon(icons, ["Terraform"], "Infrastructure"),
       x: centerX - 200,
       y: centerY - 40,
       cardColor: "#211A29",
@@ -575,14 +649,14 @@ function addAwsKubernetesArchitecture(
     {
       key: "alb",
       label: "Application Load Balancer",
-      icon: findIcon(icons, ["ALB"], "AWS"),
+      icon: findIcon(icons, ["Application Load Balancer (ALB)", "ALB"], "AWS"),
       x: centerX + 100,
       y: centerY - 195,
     },
     {
       key: "autoscaling",
       label: "EC2 Auto Scaling",
-      icon: findIcon(icons, ["EC2 Auto Scaling"], "AWS"),
+      icon: findIcon(icons, ["Amazon EC2 Auto Scaling", "EC2 Auto Scaling"], "AWS"),
       x: centerX + 340,
       y: centerY - 195,
     },
@@ -624,14 +698,14 @@ function addAwsKubernetesArchitecture(
     {
       key: "rds",
       label: "Amazon RDS",
-      icon: findIcon(icons, ["RDS"], "AWS"),
+      icon: findIcon(icons, ["Amazon RDS", "RDS"], "AWS"),
       x: centerX + 100,
       y: centerY + 145,
     },
     {
       key: "dynamodb",
       label: "DynamoDB",
-      icon: findIcon(icons, ["DynamoDB"], "AWS"),
+      icon: findIcon(icons, ["Amazon DynamoDB", "DynamoDB"], "AWS"),
       x: centerX + 280,
       y: centerY + 145,
     },
@@ -645,13 +719,14 @@ function addAwsKubernetesArchitecture(
     {
       key: "cloudwatch",
       label: "CloudWatch",
-      icon: findIcon(icons, ["CloudWatch"], "AWS"),
+      icon: findIcon(icons, ["Amazon CloudWatch", "CloudWatch"], "AWS"),
       x: centerX + 780,
       y: centerY - 10,
     },
   ];
 
-  const nodes = placements.map(createNode);
+  const images = await prepareTemplateImages(api, placements, isCurrentPage);
+  const nodes = placements.map((placement) => createNode(placement, images));
   const vpc = createContainer(
     "AWS VPC · private application network",
     centerX - 50,
@@ -705,14 +780,17 @@ function addAwsKubernetesArchitecture(
   addTemplate(api, nodes, [...vpc, ...cluster, ...labels], connections);
 }
 
-export function addArchitectureTemplate(
+export async function addArchitectureTemplate(
   api: ExcalidrawAPI,
   icons: readonly ArchitectureIcon[],
   template: "gitops" | "aws-kubernetes",
+  isCurrentPage: () => boolean,
 ) {
+  await document.fonts.load("13px Cascadia");
+  if (!isCurrentPage()) throw new Error("The page changed before the template could be inserted.");
   if (template === "gitops") {
-    addGitOpsPipeline(api, icons);
+    await addGitOpsPipeline(api, icons, isCurrentPage);
   } else {
-    addAwsKubernetesArchitecture(api, icons);
+    await addAwsKubernetesArchitecture(api, icons, isCurrentPage);
   }
 }

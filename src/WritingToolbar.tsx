@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import {
   CaptureUpdateAction,
+  convertToExcalidrawElements,
   FONT_FAMILY,
+  newElementWith,
 } from "@excalidraw/excalidraw";
 import type {
   ExcalidrawElement,
@@ -38,6 +40,34 @@ function getTargetTextIds(
   return new Set([...selected, ...containers]);
 }
 
+function updateText(
+  element: ExcalidrawTextElement,
+  patch: Partial<TextStyle> & Partial<Pick<ExcalidrawTextElement, "text" | "originalText">>,
+) {
+  const changesDimensions =
+    patch.fontFamily !== undefined || patch.fontSize !== undefined ||
+    patch.lineHeight !== undefined || patch.text !== undefined;
+  if (!changesDimensions || element.containerId || !element.autoResize) {
+    return newElementWith(element, patch);
+  }
+  const [measured] = convertToExcalidrawElements([{
+    type: "text",
+    x: element.x,
+    y: element.y,
+    text: patch.text ?? element.text,
+    fontSize: patch.fontSize ?? element.fontSize,
+    fontFamily: patch.fontFamily ?? element.fontFamily,
+    lineHeight: patch.lineHeight ?? element.lineHeight,
+  }]);
+  const anchor = element.textAlign === "center" ? 0.5 : element.textAlign === "right" ? 1 : 0;
+  return newElementWith(element, {
+    ...patch,
+    width: measured.width,
+    height: measured.height,
+    x: element.x + (element.width - measured.width) * anchor,
+  });
+}
+
 export default function WritingToolbar({
   api,
   elements,
@@ -66,7 +96,7 @@ export default function WritingToolbar({
     api.updateScene({
       elements: scene.map((element) =>
         element.type === "text" && targetIds.has(element.id)
-          ? { ...element, ...patch }
+          ? updateText(element, patch)
           : element,
       ),
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
@@ -85,7 +115,7 @@ export default function WritingToolbar({
           .split("\n")
           .map((line, index) => `${prefix === "number" ? `${index + 1}. ` : "• "}${line}`)
           .join("\n");
-        return { ...element, text, originalText: text };
+        return updateText(element, { text, originalText: text });
       }),
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });

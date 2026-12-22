@@ -17,6 +17,9 @@ src-tauri/gen/schemas
 /backups/
 /exports/
 /builds/
+/public/local-aws-icons/
+/public/local-azure-icons/
+/public/local-brand-icons/
 .env*
 !.env.example
 
