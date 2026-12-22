@@ -1,6 +1,19 @@
 const DATABASE_NAME = "itk-architecture-studio";
 const STORE_NAME = "scene";
 const SCENE_KEY = "current";
+const BOARD_KEY = "pages-v1";
+
+export type BoardPage = {
+  id: string;
+  name: string;
+  scene: string | null;
+  gridStyle?: "none" | "dots";
+};
+
+export type SavedBoard = {
+  pages: BoardPage[];
+  activePageId: string;
+};
 
 function openDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -16,16 +29,52 @@ function openDatabase() {
   });
 }
 
-export async function loadSavedScene() {
+export async function loadSavedBoard(): Promise<SavedBoard> {
   const database = await openDatabase();
   try {
     const transaction = database.transaction(STORE_NAME, "readonly");
-    const request = transaction.objectStore(STORE_NAME).get(SCENE_KEY);
-    return await new Promise<string | null>((resolve, reject) => {
-      request.onsuccess = () =>
-        resolve(typeof request.result === "string" ? request.result : null);
-      request.onerror = () =>
-        reject(request.error ?? new Error("Unable to read the saved board."));
+    const store = transaction.objectStore(STORE_NAME);
+    const boardRequest = store.get(BOARD_KEY);
+    const legacyRequest = store.get(SCENE_KEY);
+    return await new Promise<SavedBoard>((resolve, reject) => {
+      transaction.oncomplete = () => {
+        const board: unknown = boardRequest.result;
+        if (board !== undefined) {
+          if (
+            typeof board !== "object" || board === null ||
+            !("pages" in board) || !Array.isArray(board.pages) ||
+            !board.pages.length ||
+            !board.pages.every((page: unknown) =>
+              typeof page === "object" && page !== null &&
+              "id" in page && typeof page.id === "string" &&
+              "name" in page && typeof page.name === "string" &&
+              "scene" in page && (page.scene === null || typeof page.scene === "string") &&
+              (!("gridStyle" in page) || page.gridStyle === "none" || page.gridStyle === "dots"),
+            ) ||
+            !("activePageId" in board) || typeof board.activePageId !== "string" ||
+            !board.pages.some((page: BoardPage) => page.id === board.activePageId) ||
+            new Set(board.pages.map((page: BoardPage) => page.id)).size !== board.pages.length
+          ) {
+            reject(new Error("The saved pages data is malformed."));
+            return;
+          }
+          resolve(board as SavedBoard);
+          return;
+        }
+
+        const legacy: unknown = legacyRequest.result;
+        if (legacy !== undefined && typeof legacy !== "string") {
+          reject(new Error("The saved board data is malformed."));
+          return;
+        }
+        const id = crypto.randomUUID();
+        resolve({
+          pages: [{ id, name: "Page 1", scene: legacy ?? null }],
+          activePageId: id,
+        });
+      };
+      transaction.onerror = () =>
+        reject(transaction.error ?? new Error("Unable to read the saved board."));
       transaction.onabort = () =>
         reject(transaction.error ?? new Error("Reading the saved board was aborted."));
     });
@@ -34,11 +83,11 @@ export async function loadSavedScene() {
   }
 }
 
-export async function saveScene(serializedScene: string) {
+export async function saveBoard(board: SavedBoard) {
   const database = await openDatabase();
   try {
     const transaction = database.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).put(serializedScene, SCENE_KEY);
+    transaction.objectStore(STORE_NAME).put(board, BOARD_KEY);
     await new Promise<void>((resolve, reject) => {
       transaction.oncomplete = () => resolve();
       transaction.onerror = () =>

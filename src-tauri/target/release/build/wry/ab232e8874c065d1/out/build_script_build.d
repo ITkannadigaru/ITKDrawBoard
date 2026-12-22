@@ -1,0 +1,6 @@
+/Users/manojk/github/copilot-worktrees/ITKDrawBoard/manoj-k1-hpeprod-scaling-spork/src-tauri/target/release/build/wry/ab232e8874c065d1/out/build_script_build.d: /Users/manojk/.copilot/session-state/c300156b-6b3f-45c4-b1be-fd03f00c307d/files/rust-toolchain/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wry-0.58.2/build.rs /Users/manojk/.copilot/session-state/c300156b-6b3f-45c4-b1be-fd03f00c307d/files/rust-toolchain/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wry-0.58.2/src/wkwebview/util.rs
+
+/Users/manojk/github/copilot-worktrees/ITKDrawBoard/manoj-k1-hpeprod-scaling-spork/src-tauri/target/release/build/wry/ab232e8874c065d1/out/build_script_build: /Users/manojk/.copilot/session-state/c300156b-6b3f-45c4-b1be-fd03f00c307d/files/rust-toolchain/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wry-0.58.2/build.rs /Users/manojk/.copilot/session-state/c300156b-6b3f-45c4-b1be-fd03f00c307d/files/rust-toolchain/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wry-0.58.2/src/wkwebview/util.rs
+
+/Users/manojk/.copilot/session-state/c300156b-6b3f-45c4-b1be-fd03f00c307d/files/rust-toolchain/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wry-0.58.2/build.rs:
+/Users/manojk/.copilot/session-state/c300156b-6b3f-45c4-b1be-fd03f00c307d/files/rust-toolchain/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wry-0.58.2/src/wkwebview/util.rs:

@@ -4,6 +4,8 @@ type CuratedMetadata = {
   description: string;
 };
 
+export const ICON_ANCHOR_FLAG = "itkIconAnchor";
+
 const curatedMetadata: Record<string, CuratedMetadata> = {
   "Kubernetes|pod": {
     name: "Kubernetes Pod",
@@ -54,6 +56,21 @@ const curatedMetadata: Record<string, CuratedMetadata> = {
     name: "Amazon ECR",
     keywords: ["container", "image", "registry", "docker"],
     description: "Managed container image registry on AWS.",
+  },
+  "AWS|ELB": {
+    name: "Elastic Load Balancing (ELB)",
+    keywords: ["elb", "aws load balancer", "load balancing", "elastic load balancer"],
+    description: "Distributes traffic across AWS resources.",
+  },
+  "AWS|ALB": {
+    name: "Application Load Balancer (ALB)",
+    keywords: ["alb", "aws load balancer", "application load balancing"],
+    description: "Routes HTTP and HTTPS traffic across application targets.",
+  },
+  "AWS|NLB": {
+    name: "Network Load Balancer (NLB)",
+    keywords: ["nlb", "aws load balancer", "network load balancing"],
+    description: "Routes network traffic across targets.",
   },
   "DevOps|git-pull-request": {
     name: "GitHub Pull Request",
@@ -129,5 +146,10 @@ export function matchesIconSearch(
     return true;
   }
 
-  return values.some((value) => normalize(value).includes(normalizedQuery));
+  const compactQuery = normalizedQuery.replace(/ /g, "");
+  return values.some((value) => {
+    const normalizedValue = normalize(value);
+    return normalizedValue.includes(normalizedQuery) ||
+      normalizedValue.replace(/ /g, "").includes(compactQuery);
+  });
 }

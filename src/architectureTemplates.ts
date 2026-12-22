@@ -575,7 +575,7 @@ function addAwsKubernetesArchitecture(
     {
       key: "alb",
       label: "Application Load Balancer",
-      icon: findIcon(icons, ["ALB"], "AWS"),
+      icon: findIcon(icons, ["Application Load Balancer (ALB)", "ALB"], "AWS"),
       x: centerX + 100,
       y: centerY - 195,
     },

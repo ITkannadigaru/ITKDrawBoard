@@ -5,9 +5,77 @@ TypeScript, Vite, and Excalidraw. The desktop shell uses Tauri 2 and the native
 macOS WebView; it does not bundle Chromium.
 
 The existing Excalidraw canvas and local icon libraries remain the application
-frontend. The current board is persisted in the WebView's IndexedDB. Project
+frontend. Create and switch between independent pages using the page bar; rename
+the current page in its name field, or remove it with the delete button. Pages
+and their drawings are saved locally in the browser or desktop WebView's
+IndexedDB. Existing single-board data is preserved as the first page. Local
+storage is tied to the browser or WebView and is not synced or backed up; use
+Excalidraw's export to keep copies of important drawings. Project
 folders, external-drive-backed project storage, and recovery tools are not yet
 implemented.
+
+Open **Icons & templates** to browse the bundled icon collections, search or
+filter them, and click an icon or drag it onto the current page. Use **Show
+more icons** to browse beyond the first results. Search also understands common
+aliases. Star an entry for **Favorites**; **Recently used** tracks insertions.
+Both lists are stored locally in the browser or desktop WebView.
+For example, search `load balancer`, `loadbalancer`, `ELB`, `ALB`, or `NLB`
+to find the corresponding AWS load-balancing icons.
+
+Technology entries without verified artwork are labeled **Logo unavailable**
+and insert a text label instead. The older collections are still available and
+marked **Legacy**; their artwork has not been independently reviewed for
+licensing. Duplicate names within a legacy category are shown once in the
+custom browser; the original collections remain in Excalidraw's library.
+
+ChatGPT, Claude, GitHub Copilot and Visual Studio Code are text-only entries:
+their respective [OpenAI](https://openai.com/brand/),
+[Anthropic](https://www.anthropic.com/legal/trademark-guidelines),
+[GitHub](https://brand.github.com/foundations/logo) and
+[Visual Studio Code](https://code.visualstudio.com/brand) guidelines do not
+establish permission to redistribute their logos in this app.
+
+Newly inserted legacy artwork uses grouped Excalidraw shapes. Select the group
+to change its fill or stroke; double-click to edit individual shapes. A
+transparent group anchor preserves a single bounding shape for the artwork.
+Group-wide fill or stroke changes also apply to that anchor; edit an individual
+shape when you want to recolor just part of an icon.
+Existing drawings are unchanged: icons previously inserted as images must be
+inserted again to edit their shapes. Official SVG logos remain images and cannot
+be recolored with Excalidraw's shape controls.
+
+### Logo attribution and usage
+
+- Hugging Face's color icon is from [Lobe Icons](https://github.com/lobehub/lobe-icons),
+  copyright 2023 LobeHub, under the [MIT license](public/third-party-licenses/lobe-icons.txt).
+  Hugging Face provides [brand assets for use in projects](https://huggingface.co/brand);
+  its name and marks belong to their owner.
+- Jenkins artwork is by the [Jenkins project](https://www.jenkins.io/),
+  [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The original
+  [logo.svg](https://get.jenkins.io/art/jenkins-logo/logo.svg) is unmodified.
+  Attribution is required when displaying it, including in exported diagrams.
+- Kubernetes, Helm, containerd, Prometheus and Argo artwork is taken unmodified from
+  the [CNCF artwork repository](https://github.com/cncf/artwork/tree/61532d8121546117e3383c3c1654a22c9eec49a7/projects)
+  under its [artwork terms](https://github.com/cncf/artwork/blob/61532d8121546117e3383c3c1654a22c9eec49a7/LICENSE.md)
+  and the [Linux Foundation trademark guidelines](https://www.linuxfoundation.org/legal/trademark-usage).
+  For Kubernetes, Helm, containerd and Prometheus, an official black or white
+  variant is chosen when inserting, according to the canvas background; it does
+  not change if the background changes later. Argo represents the project, not
+  a distinct Argo CD logo.
+- Tekton artwork is the unmodified color variant from the
+  [Continuous Delivery Foundation artwork repository](https://github.com/cdfoundation/artwork/tree/3e748ca9cf9c3136a4a571f7655271b568c16a64/tekton/icon/color),
+  under its [artwork terms](https://github.com/cdfoundation/artwork/blob/3e748ca9cf9c3136a4a571f7655271b568c16a64/LICENSE.md).
+
+All marks belong to their respective owners; inclusion does not imply
+affiliation or endorsement. Review each brand's current terms and attribution
+requirements before redistributing exported diagrams. To add artwork, update
+`src/technologyIcons.ts` only after verifying its license and usage terms.
+
+Use **Canvas & grid** to choose a background preset or custom color for the
+current page. This does not change the colors of existing drawings. Choose no
+grid, visual dots, or Excalidraw's line grid with snapping. Snapping and the
+native line grid are linked; selecting dots turns snapping off. Dots are a
+visual overlay and can appear over drawings. Grid settings are saved per page.
 
 ## Requirements
 
