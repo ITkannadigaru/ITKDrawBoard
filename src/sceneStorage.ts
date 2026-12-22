@@ -11,9 +11,12 @@ export type BoardPage = {
   gridStyle?: "none" | "dots";
 };
 
+export type TrashedPage = BoardPage & { deletedAt: number };
+
 export type SavedBoard = {
   pages: BoardPage[];
   activePageId: string;
+  trash?: TrashedPage[];
 };
 
 export type SavedTemplate = {
@@ -58,9 +61,19 @@ export async function loadSavedBoard(): Promise<SavedBoard> {
               "scene" in page && (page.scene === null || typeof page.scene === "string") &&
               (!("gridStyle" in page) || page.gridStyle === "none" || page.gridStyle === "dots"),
             ) ||
+            ("trash" in board && (!Array.isArray(board.trash) ||
+              !board.trash.every((page: unknown) =>
+                typeof page === "object" && page !== null &&
+                "id" in page && typeof page.id === "string" &&
+                "name" in page && typeof page.name === "string" &&
+                "scene" in page && (page.scene === null || typeof page.scene === "string") &&
+                "deletedAt" in page && typeof page.deletedAt === "number" && Number.isFinite(page.deletedAt) &&
+                (!("gridStyle" in page) || page.gridStyle === "none" || page.gridStyle === "dots"),
+              ))) ||
             !("activePageId" in board) || typeof board.activePageId !== "string" ||
             !board.pages.some((page: BoardPage) => page.id === board.activePageId) ||
-            new Set(board.pages.map((page: BoardPage) => page.id)).size !== board.pages.length
+            new Set([...board.pages, ...("trash" in board ? board.trash as TrashedPage[] : [])].map((page) => page.id)).size !==
+              board.pages.length + ("trash" in board ? (board.trash as TrashedPage[]).length : 0)
           ) {
             reject(new Error("The saved pages data is malformed."));
             return;
@@ -149,6 +162,28 @@ export async function saveTemplates(templates: SavedTemplate[]) {
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error("Unable to save templates."));
       transaction.onabort = () => reject(transaction.error ?? new Error("Saving templates was aborted."));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+export async function saveBoardAndTemplates(board: SavedBoard, templates: SavedTemplate[]) {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(STORE_NAME, "readwrite");
+    const store = transaction.objectStore(STORE_NAME);
+    try {
+      store.put(board, BOARD_KEY);
+      store.put(templates, TEMPLATES_KEY);
+    } catch (error) {
+      transaction.abort();
+      throw error;
+    }
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error("Unable to restore the backup."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Restoring the backup was aborted."));
     });
   } finally {
     database.close();

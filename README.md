@@ -5,28 +5,30 @@ TypeScript, Vite, and Excalidraw. The desktop shell uses Tauri 2 and the native
 macOS WebView; it does not bundle Chromium.
 
 The existing Excalidraw canvas and local icon libraries remain the application
-frontend. Create and switch between independent pages using the page dropdown; rename
-the current page in its name field, or remove it with the delete button. Pages
-and their drawings are saved locally in the browser or desktop WebView's
-IndexedDB. Existing single-board data is preserved as the first page. Local
-storage is tied to the browser or WebView and is not synced or backed up; use
-Excalidraw's export to keep copies of important drawings. Project
-folders, external-drive-backed project storage, and recovery tools are not yet
-implemented.
+frontend. Create and switch between independent pages using the page dropdown.
+**Manage** shows page thumbnails, drag-to-reorder and keyboard-accessible move
+buttons, duplication, and page trash. The delete button moves the current page
+to trash; restore it there or explicitly delete it permanently. Trash has no
+automatic expiry. Rename the current page in its name field.
+
+Pages and drawings are saved locally in the browser or desktop WebView's IndexedDB.
+Existing single-board data is preserved as the first page. Local storage is tied
+to the browser or WebView, is not synced, and can be lost when browser data is
+cleared. Avoid editing the same board in multiple tabs at the same time.
 
 For GitHub Pages, set **Settings → Pages → Build and deployment → Source** to
 **GitHub Actions**. The deployment workflow builds the app on pushes to `main`;
 publishing the repository root directly serves unbuilt source and will not work.
 
-Open **Icons & templates** to browse the bundled icon collections, search or
+Open **Icons & templates** and select **Icons** to browse the bundled collections, search or
 filter them, and click an icon or drag it onto the current page. Use **Show
 more icons** to browse beyond the first results. Search also understands common
 aliases. Star an entry for **Favorites**; **Recently used** tracks insertions.
 Both lists are stored locally in the browser or desktop WebView.
-In **My architecture templates**, name and save the entire current page, then
+In the **Templates** tab, use **My architecture templates** to name and save the entire current page, then
 select and insert a copy on any page. Templates include embedded images and are
-stored in the same local IndexedDB as the pages. They are not synced or backed
-up; deleting a template does not affect drawings already inserted.
+stored in the same local IndexedDB as the pages. They are not synced; deleting a
+template does not affect drawings already inserted.
 Newly inserted icons include an editable name beneath the artwork, grouped
 with it so they move together. Editable icon names use Cascadia Code by default.
 New pages start with a black canvas and white stroke; existing pages retain
@@ -37,6 +39,10 @@ and end of an arrow. When you select the arrow tool, new arrows default to a
 flat start and a filled triangle end; either end can be changed.
 Select a curved arrow and choose **Shape curve** to drag its points and segment
 handles; choose **Done shaping** or press Escape to finish.
+Select an individual shape and choose **Connect to shape** in its properties,
+then drag from it to another shape to use Excalidraw's native bound arrows.
+Select text to apply editable title, heading, body, or code styles from the
+text toolbar. These presets do not add rich-text formatting.
 For example, search `load balancer`, `loadbalancer`, `ELB`, `ALB`, or `NLB`
 to find the corresponding AWS load-balancing icons.
 
@@ -121,6 +127,16 @@ where supported by the print system; embedded images retain their source
 resolution. JPEG and PDF exports preserve page backgrounds but do not include
 the visual grid. Exports are flattened and are not editable board backups.
 
+Use **Export → Download editable backup** to save a JSON backup of every page,
+deleted page, saved template, and embedded image. Store copies separately from
+the app. **Restore backup alongside current work** validates the file and adds
+its pages, trash, and templates without replacing existing ones; conflicting names
+are marked as imported. The restore writes pages and templates together. A backup
+can contain private drawing content and embedded images, so share it only with
+people you trust. It does not include separate local icon collections, favorites,
+or recently used icons. Closing the app during an in-progress restore is not
+recommended.
+
 ### Logo attribution and usage
 
 - Kubernetes architecture icons are from the
@@ -188,6 +204,19 @@ To run the same frontend in the Tauri desktop window:
 ```sh
 npm run desktop:dev
 ```
+
+For the browser integration test, build to a separate directory and provide a
+local Chrome or Chromium executable. The test starts its own loopback server and
+temporary browser profile; it does not open your saved board.
+
+```sh
+npm run build -- --outDir /tmp/itkdraw-test-build
+ITKDRAW_INTEGRATION_DIR=/tmp/itkdraw-test-build \
+ITKDRAW_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+npm run test:integration
+```
+
+Without both environment variables, the browser test is skipped.
 
 ## Build
 
