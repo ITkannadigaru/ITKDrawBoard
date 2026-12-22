@@ -32,6 +32,9 @@ import {
 } from "./writingPresets";
 import { loadSavedBoard, saveBoard, type SavedBoard } from "./sceneStorage";
 import { technologyIcons } from "./technologyIcons";
+import { findKubernetesIcon, kubernetesIcons } from "./kubernetesIcons";
+import { loadLocalAwsIcons } from "./localAwsIcons";
+import { wrapIconLabel } from "./iconLabels";
 
 type IconEntry = {
   id: string;
@@ -41,6 +44,7 @@ type IconEntry = {
   keywords: string[];
   item?: Awaited<ReturnType<typeof loadLibraryFromBlob>>[number];
   svg?: string;
+  svgUrl?: string;
   darkSvg?: string;
   textOnly?: boolean;
   name: string;
@@ -215,11 +219,17 @@ async function loadDefaultIconLibraries(api: ExcalidrawAPI) {
           sourceName,
           index,
         );
+        const official = metadata.category === "Kubernetes"
+          ? findKubernetesIcon(sourceName)
+          : undefined;
         return {
           id: `legacy:${filePath}:${item.id}`,
           collection,
           ...metadata,
-          item: { ...item, name: metadata.name },
+          name: official?.name ?? metadata.name,
+          keywords: official ? [...metadata.keywords, ...official.aliases, "k8s"] : metadata.keywords,
+          svg: official?.svg,
+          item: { ...item, name: official?.name ?? metadata.name },
         };
       });
     }),
@@ -248,10 +258,41 @@ async function loadDefaultIconLibraries(api: ExcalidrawAPI) {
     darkSvg: icon.darkSvg,
     textOnly: !icon.svg,
   }));
+  const additionalKubernetes: IconEntry[] = kubernetesIcons
+    .filter(({ legacyName }) => !legacyName)
+    .map((icon) => ({
+      id: `kubernetes:${icon.file}`,
+      name: icon.name,
+      category: "Kubernetes",
+      collection: "Kubernetes",
+      description: "Official Kubernetes architecture icon.",
+      keywords: [...icon.aliases, "k8s"],
+      svg: icon.svg,
+    }));
+  const localAws = await loadLocalAwsIcons(import.meta.env.BASE_URL);
+  const normalizedName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const usedLocalAws = new Set<string>();
+  const legacyEntries = [...uniqueLegacy.values()].map((entry) => {
+    if (entry.category !== "AWS") return entry;
+    const match = localAws.find((icon) =>
+      [icon.name, ...icon.keywords].some((name) => normalizedName(name) === normalizedName(entry.name)),
+    );
+    if (!match || usedLocalAws.has(match.id)) return entry;
+    usedLocalAws.add(match.id);
+    return {
+      ...entry,
+      name: match.name,
+      keywords: [...entry.keywords, ...match.keywords, entry.name],
+      svgUrl: match.svgUrl,
+    };
+  });
   return {
     icons: [
       ...technologyEntries.filter(({ svg }) => svg),
-      ...uniqueLegacy.values(),
+      ...legacyEntries.filter(({ svg, svgUrl }) => svg || svgUrl),
+      ...additionalKubernetes,
+      ...localAws.filter(({ id }) => !usedLocalAws.has(id)),
+      ...legacyEntries.filter(({ svg, svgUrl }) => !svg && !svgUrl),
       ...technologyEntries.filter(({ textOnly }) => textOnly),
     ],
     libraryItems: iconEntries.map(({ item }) => item),
@@ -282,7 +323,7 @@ async function insertIcon(
       fontSize: 24,
       strokeColor: (colorLuminance(appState.viewBackgroundColor) ?? 0) < 0.18 ? "#f1f5f9" : "#1e293b",
     }]);
-  } else if (icon.item) {
+  } else if (icon.item && !icon.svg && !icon.svgUrl) {
     const elements = icon.item.elements;
     if (!elements.length) throw new Error(`The ${icon.name} icon is empty.`);
     const [minX, minY, maxX, maxY] = getCommonBounds(elements);
@@ -352,13 +393,26 @@ async function insertIcon(
     }));
     inserted = [{ ...anchor, groupIds: [iconGroupId] }, ...cloned];
   } else {
-    const svg = (colorLuminance(appState.viewBackgroundColor) ?? 0) < 0.18
+    let svg = (colorLuminance(appState.viewBackgroundColor) ?? 0) < 0.18
       ? icon.darkSvg ?? icon.svg
       : icon.svg;
+    if (icon.svgUrl) {
+      let response: Response;
+      try {
+        response = await fetch(icon.svgUrl);
+      } catch (error) {
+        throw new Error(`Could not load ${icon.name} from the local icon library: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!response.ok) throw new Error(`Could not load ${icon.name}: ${response.status}`);
+      svg = await response.text();
+    }
     let width = 120;
     let height = 120;
     if (svg) {
       const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+      if (root.localName !== "svg" || root.querySelector("parsererror")) {
+        throw new Error(`The ${icon.name} icon is not a valid SVG.`);
+      }
       const viewBox = root.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
       const sourceWidth = viewBox?.[2] ?? Number.parseFloat(root.getAttribute("width") ?? "");
       const sourceHeight = viewBox?.[3] ?? Number.parseFloat(root.getAttribute("height") ?? "");
@@ -385,6 +439,28 @@ async function insertIcon(
   }
 
   if (!isCurrentPage()) throw new Error("The page changed before the icon could be inserted.");
+  if (!icon.textOnly) {
+    const [minX, , maxX, maxY] = getCommonBounds(inserted);
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) throw new Error("Could not measure the icon label.");
+    context.font = "14px Helvetica, sans-serif";
+    const text = wrapIconLabel(icon.name, Math.max(160, maxX - minX), (value) => context.measureText(value).width);
+    const [label] = convertToExcalidrawElements([{
+      type: "text",
+      x: 0,
+      y: maxY + 8,
+      text,
+      fontSize: 14,
+      fontFamily: FONT_FAMILY.Helvetica,
+      textAlign: "center",
+      strokeColor: (colorLuminance(appState.viewBackgroundColor) ?? 0) < 0.18 ? "#f1f5f9" : "#1e293b",
+    }]);
+    const groupId = crypto.randomUUID();
+    inserted = [
+      ...inserted.map((element) => ({ ...element, groupIds: [...element.groupIds, groupId] })),
+      { ...label, x: (minX + maxX - label.width) / 2, groupIds: [groupId] },
+    ];
+  }
   api.updateScene({
     elements: [...api.getSceneElements(), ...inserted],
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
@@ -611,7 +687,7 @@ function IconLibrary({
     let cancelled = false;
 
     void Promise.all(
-      previewIcons.filter(({ id, item }) => item && !previewCacheRef.current[id]).map(async ({ id, item }) => {
+      previewIcons.filter(({ id, item, svg, svgUrl }) => item && !svg && !svgUrl && !previewCacheRef.current[id]).map(async ({ id, item }) => {
         try {
           const svg = await exportToSvg({
             elements: item!.elements,
@@ -676,15 +752,15 @@ function IconLibrary({
             <span className={`teaching-studio__icon-preview${icon.darkSvg ? " teaching-studio__icon-preview--dark" : ""}`}>
               {icon.textOnly ? (
                 <span className="teaching-studio__text-preview">Aa</span>
-              ) : icon.svg || previews[icon.id] ? (
-                <img alt="" src={icon.svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.darkSvg ?? icon.svg)}` : previews[icon.id]} />
+              ) : icon.svg || icon.svgUrl || previews[icon.id] ? (
+                <img alt="" src={icon.svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.darkSvg ?? icon.svg)}` : icon.svgUrl ?? previews[icon.id]} />
               ) : (
                 <span aria-hidden="true">◈</span>
               )}
             </span>
             <span className="teaching-studio__icon-copy">
               <strong>{icon.name}</strong>
-              <small>{icon.category}{icon.item ? " · Legacy" : ""}</small>
+              <small>{icon.category}{icon.item && !icon.svg && !icon.svgUrl ? " · Legacy" : ""}</small>
               {icon.textOnly && <small className="teaching-studio__unavailable">Logo unavailable · text only</small>}
             </span>
           </button>
@@ -723,9 +799,6 @@ function IconLibrary({
             <div>
               <p className="teaching-studio__eyebrow">YOUR CREATIVE TOOLKIT</p>
               <h1>Icons &amp; templates</h1>
-              <p className="teaching-studio__subtitle">
-                Click an icon or drag it onto your board.
-              </p>
             </div>
             <button
               aria-label="Close icons and templates"
@@ -738,11 +811,6 @@ function IconLibrary({
           </header>
 
           <div className="teaching-studio__section">
-            <h2>Icon catalog</h2>
-            <p className="teaching-studio__hint">Text-only entries have no verified logo. Legacy artwork is retained from the existing collections and has not been independently verified.</p>
-            <p className="teaching-studio__hint">
-              Jenkins artwork by the <a href="https://www.jenkins.io/" target="_blank" rel="noreferrer">Jenkins project</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>. Marks belong to their owners; no endorsement is implied. See the README for sources and usage terms.
-            </p>
             <label className="teaching-studio__search">
               <span aria-hidden="true">⌕</span>
               <input
@@ -873,6 +941,9 @@ function IconLibrary({
             </div>
           </div>
 
+          <p className="teaching-studio__hint">
+            Jenkins artwork: <a href="https://www.jenkins.io/" target="_blank" rel="noreferrer">Jenkins project</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>.
+          </p>
         </section>
       )}
     </div>
@@ -1037,6 +1108,7 @@ export default function App() {
     const pageId = boardRef.current.activePageId;
     void insertIcon(api, icon, position, () => boardRef.current?.activePageId === pageId)
       .then(() => {
+        setLibraryError(null);
         const current = iconPreferencesRef.current;
         saveIconPreferences({ ...current, recent: [icon.id, ...current.recent.filter((id) => id !== icon.id)].slice(0, 12) });
       })
@@ -1500,6 +1572,7 @@ export default function App() {
       {libraryError && (
         <p className="app-error" role="alert">
           Icon library: {libraryError}
+          <button onClick={() => setLibraryError(null)} type="button" aria-label="Dismiss icon library error">×</button>
         </p>
       )}
       {presentationError && (

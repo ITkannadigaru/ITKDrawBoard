@@ -14,13 +14,37 @@ Excalidraw's export to keep copies of important drawings. Project
 folders, external-drive-backed project storage, and recovery tools are not yet
 implemented.
 
+For GitHub Pages, set **Settings → Pages → Build and deployment → Source** to
+**GitHub Actions**. The deployment workflow builds the app on pushes to `main`;
+publishing the repository root directly serves unbuilt source and will not work.
+
 Open **Icons & templates** to browse the bundled icon collections, search or
 filter them, and click an icon or drag it onto the current page. Use **Show
 more icons** to browse beyond the first results. Search also understands common
 aliases. Star an entry for **Favorites**; **Recently used** tracks insertions.
 Both lists are stored locally in the browser or desktop WebView.
+Newly inserted icons include an editable name beneath the artwork, grouped
+with it so they move together. Existing drawings are not changed.
 For example, search `load balancer`, `loadbalancer`, `ELB`, `ALB`, or `NLB`
 to find the corresponding AWS load-balancing icons.
+
+The Kubernetes catalog uses the official architecture icons, with full names and
+common aliases. These SVG icons insert as images; existing drawings and the
+editable legacy icons in Excalidraw's native library are unchanged.
+
+For personal use, import an AWS icon package downloaded from
+[AWS Architecture Icons](https://aws.amazon.com/architecture/icons/):
+
+```sh
+node scripts/import-local-aws-icons.mjs "/path/to/Icon-package"
+```
+
+The imported files live in `public/local-aws-icons/`, which Git ignores. The
+development server can use them locally. Normal production builds exclude them
+so they cannot accidentally be included in the GitHub Pages deployment. To
+include them in a personal desktop build, use
+`ITKDRAW_INCLUDE_LOCAL_AWS=1 npm run desktop:build:mac`; do not redistribute
+that build without permission. The local AWS SVGs insert as images.
 
 Technology entries without verified artwork are labeled **Logo unavailable**
 and insert a text label instead. The older collections are still available and
@@ -46,6 +70,11 @@ be recolored with Excalidraw's shape controls.
 
 ### Logo attribution and usage
 
+- Kubernetes architecture icons are from the
+  [Kubernetes community icon set](https://github.com/kubernetes/community/tree/b7bb7d7c98dbdd362c4c4a631c1c1046ff404617/icons),
+  licensed under [Apache 2.0](public/third-party-licenses/kubernetes-community-apache-2.0.txt).
+  They are unmodified. Kubernetes trademarks are subject to the
+  [Linux Foundation trademark guidelines](https://www.linuxfoundation.org/legal/trademark-usage).
 - Hugging Face's color icon is from [Lobe Icons](https://github.com/lobehub/lobe-icons),
   copyright 2023 LobeHub, under the [MIT license](public/third-party-licenses/lobe-icons.txt).
   Hugging Face provides [brand assets for use in projects](https://huggingface.co/brand);

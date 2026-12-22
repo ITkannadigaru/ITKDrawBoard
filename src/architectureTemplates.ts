@@ -13,7 +13,7 @@ import type { ExcalidrawAPI } from "./excalidrawTypes";
 type ArchitectureIcon = {
   category: string;
   name: string;
-  item: { elements: readonly ExcalidrawElement[] };
+  item: { elements: readonly ExcalidrawElement[]; name?: string };
 };
 
 type Placement = {
@@ -55,9 +55,11 @@ function findIcon(
     icons.find(
       (icon) =>
         (!category || icon.category === category) &&
-        desiredNames.has(normalize(icon.name)),
+        (desiredNames.has(normalize(icon.name)) ||
+          Boolean(icon.item.name && desiredNames.has(normalize(icon.item.name)))),
     ) ??
-    icons.find((icon) => desiredNames.has(normalize(icon.name)))
+    icons.find((icon) => desiredNames.has(normalize(icon.name)) ||
+      Boolean(icon.item.name && desiredNames.has(normalize(icon.item.name))))
   );
 }
 

@@ -139,8 +139,8 @@
 
 .teaching-studio__results {
   display: grid;
-  max-height: 340px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-height: 250px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
   gap: 8px;
   overflow: auto;
@@ -155,7 +155,7 @@
 .teaching-studio__icon-result {
   display: grid;
   min-width: 0;
-  grid-template-rows: 72px auto;
+  grid-template-rows: 56px auto;
   align-content: start;
   gap: 7px;
   padding: 8px;
@@ -217,7 +217,7 @@
 .teaching-studio__icon-preview {
   display: grid;
   width: 100%;
-  height: 72px;
+  height: 56px;
   place-items: center;
   border-radius: 9px;
   color: #6841b8;
@@ -436,10 +436,10 @@
   top: 60px;
   right: auto;
   left: 16px;
-  width: min(420px, calc(100vw - 32px));
-  max-height: calc(100vh - 76px);
-  gap: 18px;
-  padding: 20px;
+  width: min(300px, calc(100vw - 32px));
+  max-height: min(70vh, calc(100vh - 76px));
+  gap: 12px;
+  padding: 14px;
   border: 1px solid #303642;
   border-radius: 16px;
   color: #f1f5f9;
@@ -453,7 +453,7 @@
 
 .teaching-studio__header h1 {
   color: #f1f5f9;
-  font-size: 23px;
+  font-size: 19px;
 }
 
 .teaching-studio__subtitle,
@@ -1016,8 +1016,9 @@
     top: 110px;
     right: auto;
     left: 12px;
-    width: min(420px, calc(100vw - 24px));
-    max-height: calc(100vh - 120px);
+    width: min(300px, calc(100vw - 24px));
+    max-height: min(70vh, calc(100vh - 120px));
+    padding: 14px;
   }
 
   .writing-toolbar {
