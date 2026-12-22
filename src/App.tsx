@@ -29,12 +29,14 @@ import WritingToolbar from "./WritingToolbar";
 import PenWidthOption from "./PenWidthOption";
 import ExtraColorRows from "./ExtraColorRows";
 import CurveEditOption from "./CurveEditOption";
+import ConnectOption from "./ConnectOption";
 import ArrowheadGrid from "./ArrowheadGrid";
 import { defaultArrowheads, resetArrowheadsOnToolChange } from "./arrowDefaults";
 import {
   loadSavedBoard,
   loadSavedTemplates,
   saveBoard,
+  saveBoardAndTemplates,
   saveTemplates,
   type SavedBoard,
   type SavedTemplate,
@@ -48,6 +50,8 @@ import { loadLocalBrandIcons } from "./localBrandIcons";
 import { loadLocalPng } from "./localPng";
 import { hasIconNameLabel, wrapIconLabel } from "./iconLabels";
 import { exportCurrentJpeg, printAllPages } from "./exportBoard";
+import { createBackup, mergeBackup, parseBackup } from "./boardBackup";
+import PageManager from "./PageManager";
 
 type IconEntry = {
   id: string;
@@ -697,6 +701,7 @@ function IconLibrary({
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [libraryTab, setLibraryTab] = useState<"icons" | "templates">("icons");
   const [category, setCategory] = useState("All categories");
   const [visibleCount, setVisibleCount] = useState(ICON_PAGE_SIZE);
   const [previews, setPreviews] = useState<Record<string, string>>({});
@@ -748,7 +753,7 @@ function IconLibrary({
 
   useLayoutEffect(() => {
     if (isOpen && panelRef.current) panelRef.current.scrollTop = 0;
-  }, [category, isOpen, query]);
+  }, [category, isOpen, query, libraryTab]);
 
   useLayoutEffect(() => {
     if (!nextIconIdRef.current) return;
@@ -760,7 +765,7 @@ function IconLibrary({
   }, [visibleCount]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || libraryTab !== "icons") return;
     let cancelled = false;
 
     void Promise.all(
@@ -808,7 +813,7 @@ function IconLibrary({
     return () => {
       cancelled = true;
     };
-  }, [api, isOpen, previewIcons]);
+  }, [api, isOpen, libraryTab, previewIcons]);
 
   const renderIcons = (items: IconEntry[], mainResults = false) => (
     <div className="teaching-studio__results" ref={mainResults ? resultsRef : undefined}>
@@ -837,7 +842,7 @@ function IconLibrary({
               )}
             </span>
             <span className="teaching-studio__icon-copy">
-              <strong>{icon.name}</strong>
+              <strong title={icon.name}>{icon.name}</strong>
               <small>{icon.category}{icon.item && !icon.svg && !icon.svgUrl && !icon.imageUrl ? " · Legacy" : ""}</small>
               {icon.textOnly && <small className="teaching-studio__unavailable">Logo unavailable · text only</small>}
             </span>
@@ -889,10 +894,36 @@ function IconLibrary({
             </button>
           </header>
 
+          <div className="teaching-studio__tabs" role="tablist" aria-label="Icon library sections">
+            {(["icons", "templates"] as const).map((tab) => (
+              <button
+                aria-controls={`library-${tab}`}
+                aria-selected={libraryTab === tab}
+                id={`library-tab-${tab}`}
+                key={tab}
+                onClick={() => setLibraryTab(tab)}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                  event.preventDefault();
+                  const next = tab === "icons" ? "templates" : "icons";
+                  setLibraryTab(next);
+                  document.getElementById(`library-tab-${next}`)?.focus();
+                }}
+                role="tab"
+                tabIndex={libraryTab === tab ? 0 : -1}
+                type="button"
+              >
+                {tab === "icons" ? "Icons" : "Templates"}
+              </button>
+            ))}
+          </div>
+          {libraryTab === "icons" && (
+          <div id="library-icons" role="tabpanel" aria-labelledby="library-tab-icons">
           <div className="teaching-studio__section">
             <label className="teaching-studio__search">
               <span aria-hidden="true">⌕</span>
               <input
+                aria-label="Search icons"
                 onChange={(event) => {
                   setQuery(event.target.value);
                   setVisibleCount(ICON_PAGE_SIZE);
@@ -943,7 +974,11 @@ function IconLibrary({
               </p>
             )}
           </div>
+          </div>
+          )}
 
+          {libraryTab === "templates" && (
+          <div id="library-templates" className="teaching-studio__tab-content" role="tabpanel" aria-labelledby="library-tab-templates">
           <div className="teaching-studio__section">
             <h2>Start a diagram</h2>
             <div className="teaching-studio__template-grid">
@@ -1041,6 +1076,8 @@ function IconLibrary({
               ))}
             </div>
           </div>
+          </div>
+          )}
 
           <p className="teaching-studio__hint">
             Jenkins artwork: <a href="https://www.jenkins.io/" target="_blank" rel="noreferrer">Jenkins project</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>.
@@ -1159,6 +1196,8 @@ export default function App() {
   const saveTimerRef = useRef<number | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const saveRevisionRef = useRef(0);
+  const recoveryLockRef = useRef(false);
+  const backupInputRef = useRef<HTMLInputElement>(null);
   const [board, setBoard] = useState<SavedBoard | null>(null);
   const [api, setApi] = useState<ExcalidrawAPI | null>(null);
   const [icons, setIcons] = useState<IconEntry[]>([]);
@@ -1188,16 +1227,28 @@ export default function App() {
   const [presentationError, setPresentationError] = useState<string | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState("Loading board");
-  const [openPanel, setOpenPanel] = useState<"icons" | "canvas" | "export" | null>(null);
+  const [openPanel, setOpenPanel] = useState<"icons" | "canvas" | "export" | "pages" | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [savedTemplates, setSavedTemplates] = useState<SavedTemplate[] | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [templateBusy, setTemplateBusy] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
   const templateBusyRef = useRef(false);
 
-  const togglePanel = useCallback((panel: "icons" | "canvas" | "export") => {
+  useEffect(() => {
+    if (!backupBusy) return;
+    const blockKeys = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", blockKeys, true);
+    return () => window.removeEventListener("keydown", blockKeys, true);
+  }, [backupBusy]);
+
+  const togglePanel = useCallback((panel: "icons" | "canvas" | "export" | "pages") => {
     if (api && openPanel !== panel) {
       api.updateScene({ appState: { openPopup: null, openMenu: null, openSidebar: null } });
     }
@@ -1208,7 +1259,7 @@ export default function App() {
     if (!openPanel) return;
     const closeOutside = (event: Event) => {
       if (event.target instanceof Element &&
-          !event.target.closest(".teaching-studio, .canvas-colors, .export-menu")) {
+          !event.target.closest(".teaching-studio, .canvas-colors, .export-menu, .pages-bar")) {
         setOpenPanel(null);
       }
     };
@@ -1448,6 +1499,7 @@ export default function App() {
   }, []);
 
   const savePendingScene = useCallback(() => {
+    if (recoveryLockRef.current) return;
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -1514,6 +1566,7 @@ export default function App() {
       };
       saveRevisionRef.current++;
       setSaveStatus("Unsaved changes");
+      if (recoveryLockRef.current) return;
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
       }
@@ -1566,6 +1619,7 @@ export default function App() {
     setElements([]);
     setSelectedIds([]);
     setHighlightedElementId(null);
+    setOpenPanel(null);
     persistBoard({ ...current, activePageId: pageId });
   };
 
@@ -1581,6 +1635,7 @@ export default function App() {
     setSelectedIds([]);
     setHighlightedElementId(null);
     persistBoard({
+      ...current,
       pages: [...current.pages, { id, name: `Page ${number}`, scene: null }],
       activePageId: id,
     });
@@ -1602,7 +1657,7 @@ export default function App() {
     const current = boardRef.current;
     if (!current || current.pages.length < 2) return;
     const page = current.pages.find(({ id }) => id === current.activePageId)!;
-    if (!window.confirm(`Delete "${page.name}"? This cannot be undone.`)) return;
+    if (!window.confirm(`Move "${page.name}" to page trash?`)) return;
     savePendingScene();
     const latest = boardRef.current!;
     const pages = latest.pages.filter(({ id }) => id !== latest.activePageId);
@@ -1610,7 +1665,126 @@ export default function App() {
     setElements([]);
     setSelectedIds([]);
     setHighlightedElementId(null);
-    persistBoard({ pages, activePageId: pages[0].id });
+    const deleted = latest.pages.find(({ id }) => id === latest.activePageId)!;
+    persistBoard({ ...latest, pages, activePageId: pages[0].id, trash: [...(latest.trash ?? []), { ...deleted, deletedAt: Date.now() }] });
+  };
+
+  const duplicatePage = (pageId: string) => {
+    savePendingScene();
+    const current = boardRef.current;
+    const page = current?.pages.find(({ id }) => id === pageId);
+    if (!current || !page) return;
+    const id = crypto.randomUUID();
+    const index = current.pages.findIndex((item) => item.id === pageId);
+    const pages = [...current.pages];
+    pages.splice(index + 1, 0, { ...page, id, name: `${page.name} copy` });
+    setApi(null);
+    setElements([]);
+    setSelectedIds([]);
+    setHighlightedElementId(null);
+    persistBoard({ ...current, pages, activePageId: id });
+  };
+
+  const reorderPage = (pageId: string, targetId: string) => {
+    savePendingScene();
+    const current = boardRef.current;
+    if (!current || pageId === targetId) return;
+    const from = current.pages.findIndex(({ id }) => id === pageId);
+    const to = current.pages.findIndex(({ id }) => id === targetId);
+    if (from < 0 || to < 0) return;
+    const pages = [...current.pages];
+    const [page] = pages.splice(from, 1);
+    pages.splice(to, 0, page);
+    persistBoard({ ...current, pages });
+  };
+
+  const restorePage = (pageId: string) => {
+    savePendingScene();
+    const current = boardRef.current;
+    const page = current?.trash?.find(({ id }) => id === pageId);
+    if (!current || !page) return;
+    const { deletedAt: _deletedAt, ...restored } = page;
+    persistBoard({ ...current, pages: [...current.pages, restored], trash: current.trash?.filter(({ id }) => id !== pageId) });
+  };
+
+  const permanentlyDeletePage = (pageId: string) => {
+    const current = boardRef.current;
+    const page = current?.trash?.find(({ id }) => id === pageId);
+    if (!current || !page || !window.confirm(`Permanently delete "${page.name}"? This cannot be undone.`)) return;
+    savePendingScene();
+    const latest = boardRef.current!;
+    persistBoard({ ...latest, trash: latest.trash?.filter(({ id }) => id !== pageId) });
+  };
+
+  const downloadBackup = () => {
+    const current = boardRef.current;
+    if (!api || !current || !savedTemplates) {
+      setExportError("Wait for the board and templates to finish loading.");
+      return;
+    }
+    try {
+      const snapshot = serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), "local");
+      const boardSnapshot = {
+        ...current,
+        pages: current.pages.map((page) => page.id === current.activePageId ? { ...page, scene: snapshot } : page),
+      };
+      const blob = new Blob([createBackup(boardSnapshot, savedTemplates)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `itkdraw-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setExportError(null);
+      setBackupMessage("Backup downloaded. Store a copy somewhere safe.");
+      setOpenPanel(null);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const importBackup = async (file: File) => {
+    if (!boardRef.current || !savedTemplates || recoveryLockRef.current || templateBusyRef.current) {
+      setExportError("Wait for current board and template operations to finish.");
+      return;
+    }
+    savePendingScene();
+    recoveryLockRef.current = true;
+    templateBusyRef.current = true;
+    setBackupBusy(true);
+    setExportError(null);
+    setBackupMessage(null);
+    try {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      const backup = parseBackup(await file.text());
+      await saveQueueRef.current;
+      const current = boardRef.current;
+      if (!current) throw new Error("The current board is unavailable.");
+      const pending = pendingSceneRef.current;
+      const snapshot = pending && pending.pageId === current.activePageId
+        ? serializeAsJSON(...pending.snapshot)
+        : null;
+      const latest = snapshot ? {
+        ...current,
+        pages: current.pages.map((page) => page.id === pending!.pageId ? { ...page, scene: snapshot } : page),
+      } : current;
+      const merged = mergeBackup(latest, savedTemplates, backup);
+      await saveBoardAndTemplates(merged.board, merged.templates);
+      boardRef.current = merged.board;
+      setBoard(merged.board);
+      setSavedTemplates(merged.templates);
+      setPersistenceError(null);
+      setSaveStatus("Saved locally");
+      setBackupMessage(`Restored ${backup.board.pages.length} pages and ${backup.templates.length} templates alongside your existing work.`);
+      setOpenPanel(null);
+    } catch (error) {
+      setExportError(`Backup restore failed: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      recoveryLockRef.current = false;
+      templateBusyRef.current = false;
+      setBackupBusy(false);
+      savePendingScene();
+    }
   };
 
   const changeGridStyle = (style: "none" | "dots" | "line") => {
@@ -1737,8 +1911,10 @@ export default function App() {
   }, [activePageId, handleCanvasChange]);
 
   return (
+    <>
     <div
       ref={appShellRef}
+      inert={backupBusy}
       className={`app-shell${isPresenting ? " is-presenting" : ""}${activeGridStyle === "dots" ? " has-dot-grid" : ""}${openPanel === "icons" ? " has-open-icon-panel" : ""}`}
       onDragOverCapture={handleIconDragOver}
       onDropCapture={handleIconDrop}
@@ -1777,6 +1953,7 @@ export default function App() {
             ))}
           </select>
           <button aria-label="Add page" className="pages-bar__add" onClick={addPage} title="Add page" type="button">+</button>
+          <button aria-expanded={openPanel === "pages"} onClick={() => togglePanel("pages")} type="button">Manage</button>
           <label className="pages-bar__rename">
             <span className="sr-only">Rename current page</span>
             <input
@@ -1797,6 +1974,9 @@ export default function App() {
             />
           </label>
           <button aria-label="Delete current page" disabled={board.pages.length < 2} onClick={deletePage} title="Delete current page" type="button">×</button>
+          {openPanel === "pages" && (
+            <PageManager board={board} onSelect={selectPage} onDuplicate={duplicatePage} onReorder={reorderPage} onRestore={restorePage} onPermanentlyDelete={permanentlyDeletePage} />
+          )}
         </nav>
       )}
       {api && icons.length > 0 && (
@@ -1813,6 +1993,7 @@ export default function App() {
           <PenWidthOption api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} penActive={penActive} currentWidth={currentStrokeWidth} />
           <ExtraColorRows api={api} rootRef={appShellRef} elements={elements} />
           <CurveEditOption api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} />
+          <ConnectOption api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} />
           <ArrowheadGrid api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} />
           <CanvasColors api={api} color={canvasColor} gridStyle={activeGridStyle} onGridStyleChange={changeGridStyle} isOpen={openPanel === "canvas"} onToggle={() => togglePanel("canvas")} />
           <div className="export-menu">
@@ -1832,6 +2013,24 @@ export default function App() {
                 <button disabled={exporting} onClick={() => void exportBoard("pdf")} type="button">
                   PDF · all pages
                 </button>
+                <button disabled={exporting || !savedTemplates} onClick={downloadBackup} type="button">
+                  Download editable backup
+                </button>
+                <button disabled={exporting || !savedTemplates} onClick={() => backupInputRef.current?.click()} type="button">
+                  Restore backup alongside current work
+                </button>
+                <input
+                  ref={backupInputRef}
+                  accept=".json,application/json"
+                  aria-label="Select an ITKDraw backup"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = "";
+                    if (file) void importBackup(file);
+                  }}
+                  type="file"
+                />
                 <small>For PDF, choose Save as PDF in the print dialog.</small>
               </div>
             )}
@@ -1891,6 +2090,12 @@ export default function App() {
           <button onClick={() => setExportError(null)} type="button" aria-label="Dismiss export error">×</button>
         </p>
       )}
+      {backupMessage && (
+        <p className="app-error app-notice" role="status">
+          {backupMessage}
+          <button onClick={() => setBackupMessage(null)} type="button" aria-label="Dismiss backup message">×</button>
+        </p>
+      )}
       {presentationError && (
         <p className="app-error" role="alert">
           Unable to change full-screen mode: {presentationError}
@@ -1907,5 +2112,7 @@ export default function App() {
         <span aria-live="polite">{saveStatus}</span>
       </div>
     </div>
+    {backupBusy && <div className="backup-progress" role="status">Restoring backup… Please wait.</div>}
+    </>
   );
 }

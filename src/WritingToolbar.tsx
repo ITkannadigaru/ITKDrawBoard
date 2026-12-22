@@ -138,6 +138,29 @@ export default function WritingToolbar({
 
   return (
     <div aria-label="Text formatting" className="writing-toolbar">
+      <label title="Apply an editable text style">
+        <span className="sr-only">Text style preset</span>
+        <select
+          aria-label="Text style preset"
+          value=""
+          onChange={(event) => {
+            const styles: Record<string, Partial<TextStyle>> = {
+              title: { fontFamily: FONT_FAMILY.Helvetica, fontSize: 48, lineHeight: 1.2 as TextStyle["lineHeight"] },
+              heading: { fontFamily: FONT_FAMILY.Helvetica, fontSize: 32, lineHeight: 1.2 as TextStyle["lineHeight"] },
+              body: { fontFamily: FONT_FAMILY.Helvetica, fontSize: 20, lineHeight: 1.5 as TextStyle["lineHeight"] },
+              code: { fontFamily: FONT_FAMILY.Cascadia, fontSize: 18, lineHeight: 1.5 as TextStyle["lineHeight"] },
+            };
+            const style = styles[event.target.value];
+            if (style) applyStyle(style);
+          }}
+        >
+          <option value="">Text style</option>
+          <option value="title">Title</option>
+          <option value="heading">Heading</option>
+          <option value="body">Body</option>
+          <option value="code">Code</option>
+        </select>
+      </label>
       <label title="Font family">
         <span className="sr-only">Font family</span>
         <select
