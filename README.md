@@ -1,33 +1,56 @@
-# React + TypeScript + Vite
+# ITKDraw Board
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+ITKDraw Board is a local-first architecture and teaching canvas built with React,
+TypeScript, Vite, and Excalidraw. The desktop shell uses Tauri 2 and the native
+macOS WebView; it does not bundle Chromium.
 
-Currently, two official plugins are available:
+The existing Excalidraw canvas and local icon libraries remain the application
+frontend. The current board is persisted in the WebView's IndexedDB. Project
+folders, external-drive-backed project storage, and recovery tools are not yet
+implemented.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Requirements
 
-## React Compiler
+- Node.js and npm
+- Rust stable toolchain and macOS Xcode Command Line Tools to run/package Tauri
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+See the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for
+platform setup.
 
-## Expanding the Oxlint configuration
+For the Rust toolchain installed on this external SSD, set these variables in
+each terminal used for desktop development:
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+export RUSTUP_HOME=/Volumes/ManojData/ITKDrawBoard/toolchain/rustup
+export CARGO_HOME=/Volumes/ManojData/ITKDrawBoard/toolchain/cargo
+export PATH="$CARGO_HOME/bin:$PATH"
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
-# ITKDrawBoard
+## Development
+
+```sh
+npm install
+npm run dev
+```
+
+To run the same frontend in the Tauri desktop window:
+
+```sh
+npm run desktop:dev
+```
+
+## Build
+
+```sh
+npm run build
+npm run desktop:build:mac
+```
+
+The Tauri build produces a macOS `.app` bundle and `.dmg` under
+`src-tauri/target/release/bundle/`. Build output stays inside the project tree;
+copy the app to `/Applications` when ready to install it.
+
+Unsigned personal builds may trigger macOS Gatekeeper. For local use, open the
+app using Finder's **Open** action and follow the macOS confirmation. Do not
+disable Gatekeeper globally. Distribution outside personal use requires proper
+code signing and notarization.

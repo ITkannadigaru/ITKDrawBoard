@@ -17,6 +17,7 @@ import {
   getIconCatalogMetadata,
   matchesIconSearch,
 } from "./iconCatalog";
+import { addArchitectureTemplate } from "./architectureTemplates";
 import SmartConnectorLayer, {
   type ConnectorArrowhead,
   type ConnectorRoute,
@@ -569,6 +570,29 @@ function TeachingStudio({
                   {title}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="teaching-studio__section">
+            <h2>Architecture templates</h2>
+            <p className="teaching-studio__subtitle">
+              Insert complete diagrams with local icons and bound connectors.
+            </p>
+            <div className="teaching-studio__template-grid">
+              <button
+                onClick={() => addArchitectureTemplate(api, icons, "gitops")}
+                type="button"
+              >
+                GitOps CI/CD delivery
+              </button>
+              <button
+                onClick={() =>
+                  addArchitectureTemplate(api, icons, "aws-kubernetes")
+                }
+                type="button"
+              >
+                AWS + Kubernetes platform
+              </button>
             </div>
           </div>
 

@@ -1,7 +1,6 @@
 import {
   CaptureUpdateAction,
   convertToExcalidrawElements,
-  Excalidraw,
   FONT_FAMILY,
   getCommonBounds,
 } from "@excalidraw/excalidraw";
