@@ -2,6 +2,7 @@ const DATABASE_NAME = "itk-architecture-studio";
 const STORE_NAME = "scene";
 const SCENE_KEY = "current";
 const BOARD_KEY = "pages-v1";
+const TEMPLATES_KEY = "templates-v1";
 
 export type BoardPage = {
   id: string;
@@ -13,6 +14,12 @@ export type BoardPage = {
 export type SavedBoard = {
   pages: BoardPage[];
   activePageId: string;
+};
+
+export type SavedTemplate = {
+  id: string;
+  name: string;
+  scene: string;
 };
 
 function openDatabase() {
@@ -94,6 +101,54 @@ export async function saveBoard(board: SavedBoard) {
         reject(transaction.error ?? new Error("Unable to save the board."));
       transaction.onabort = () =>
         reject(transaction.error ?? new Error("Saving the board was aborted."));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+export async function loadSavedTemplates(): Promise<SavedTemplate[]> {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(STORE_NAME, "readonly");
+    const request = transaction.objectStore(STORE_NAME).get(TEMPLATES_KEY);
+    return await new Promise<SavedTemplate[]>((resolve, reject) => {
+      transaction.oncomplete = () => {
+        const templates: unknown = request.result;
+        if (templates === undefined) {
+          resolve([]);
+        } else if (
+          Array.isArray(templates) &&
+          templates.every((template: unknown) =>
+            typeof template === "object" && template !== null &&
+            "id" in template && typeof template.id === "string" &&
+            "name" in template && typeof template.name === "string" &&
+            "scene" in template && typeof template.scene === "string",
+          ) &&
+          new Set(templates.map((template: SavedTemplate) => template.id)).size === templates.length
+        ) {
+          resolve(templates as SavedTemplate[]);
+        } else {
+          reject(new Error("The saved templates data is malformed."));
+        }
+      };
+      transaction.onerror = () => reject(transaction.error ?? new Error("Unable to read saved templates."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Reading saved templates was aborted."));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+export async function saveTemplates(templates: SavedTemplate[]) {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(STORE_NAME, "readwrite");
+    transaction.objectStore(STORE_NAME).put(templates, TEMPLATES_KEY);
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error("Unable to save templates."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Saving templates was aborted."));
     });
   } finally {
     database.close();

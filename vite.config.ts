@@ -20,10 +20,14 @@ export default defineConfig({
       apply: 'build',
       async writeBundle(options) {
         const localIcons = resolve('public/local-aws-icons')
+        const localAzure = resolve('public/local-azure-icons')
+        const localBrands = resolve('public/local-brand-icons')
         await cp('public', options.dir ?? 'dist', {
           recursive: true,
           filter: (source) =>
-            process.env.ITKDRAW_INCLUDE_LOCAL_AWS === '1' || resolve(source) !== localIcons,
+            (process.env.ITKDRAW_INCLUDE_LOCAL_AWS === '1' || resolve(source) !== localIcons) &&
+            (process.env.ITKDRAW_INCLUDE_LOCAL_AZURE === '1' || resolve(source) !== localAzure) &&
+            (process.env.ITKDRAW_INCLUDE_LOCAL_BRAND_ICONS === '1' || resolve(source) !== localBrands),
         })
       },
     },

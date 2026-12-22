@@ -9,7 +9,10 @@ let matchesIconSearch;
 let kubernetesIcons;
 let findKubernetesIcon;
 let loadLocalAwsIcons;
+let loadLocalAzureIcons;
+let loadLocalBrandIcons;
 let wrapIconLabel;
+let hasIconNameLabel;
 let jpegDimensions;
 
 before(async () => {
@@ -24,7 +27,9 @@ before(async () => {
   ({ kubernetesIcons, findKubernetesIcon } =
     await server.ssrLoadModule("/src/kubernetesIcons.ts"));
   ({ loadLocalAwsIcons } = await server.ssrLoadModule("/src/localAwsIcons.ts"));
-  ({ wrapIconLabel } = await server.ssrLoadModule("/src/iconLabels.ts"));
+  ({ loadLocalAzureIcons } = await server.ssrLoadModule("/src/localAzureIcons.ts"));
+  ({ loadLocalBrandIcons } = await server.ssrLoadModule("/src/localBrandIcons.ts"));
+  ({ wrapIconLabel, hasIconNameLabel } = await server.ssrLoadModule("/src/iconLabels.ts"));
   ({ jpegDimensions } = await server.ssrLoadModule("/src/exportDimensions.ts"));
 });
 
@@ -84,8 +89,65 @@ test("local AWS manifest is optional but malformed entries fail explicitly", asy
     const [icon] = await loadLocalAwsIcons("./");
     assert.equal(icon.svgUrl, "./local-aws-icons/files/Service%20Icons/Arch_Amazon.svg");
     assert.equal(matchesIconSearch("example", [icon.name, ...icon.keywords]), true);
+    globalThis.fetch = async () => Response.json([
+      { path: "one.svg", name: "Amazon Example", aliases: ["first"] },
+      { path: "two.svg", name: "Amazon Example", aliases: ["second"] },
+    ]);
+    const duplicates = await loadLocalAwsIcons("./");
+    assert.equal(duplicates.length, 1);
+    assert.deepEqual(duplicates[0].keywords, ["first", "second"]);
     globalThis.fetch = async () => Response.json([{ path: "../outside.svg", name: "Bad", aliases: [] }]);
     await assert.rejects(loadLocalAwsIcons("./"), /manifest is invalid/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("local Azure icons are optional, searchable, deduplicated and path-checked", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(null, { status: 404 });
+    assert.deepEqual(await loadLocalAzureIcons("./"), []);
+    globalThis.fetch = async () => Response.json([
+      { path: "containers/AKS icon.svg", name: "Kubernetes Services", aliases: ["AKS", "Azure"] },
+      { path: "new icons/AKS.svg", name: "Kubernetes Services", aliases: ["container"] },
+    ]);
+    const icons = await loadLocalAzureIcons("./");
+    assert.equal(icons.length, 1);
+    assert.equal(icons[0].category, "Azure");
+    assert.equal(icons[0].svgUrl, "./local-azure-icons/files/containers/AKS%20icon.svg");
+    assert.equal(matchesIconSearch("AKS", [icons[0].name, ...icons[0].keywords]), true);
+    assert.deepEqual(icons[0].keywords, ["AKS", "Azure", "container"]);
+    globalThis.fetch = async () => Response.json([{ path: "../outside.svg", name: "Bad", aliases: [] }]);
+    await assert.rejects(loadLocalAzureIcons("./"), /manifest is invalid/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("existing icon text prevents adding the same name twice", () => {
+  assert.equal(hasIconNameLabel("GitHub", [{ type: "text", text: "GitHub" }]), true);
+  assert.equal(hasIconNameLabel("GitHub", [{ type: "text", text: "Git\nHub" }]), true);
+  assert.equal(hasIconNameLabel("GitHub", [{ type: "text", text: "GitHub Actions" }]), false);
+  assert.equal(hasIconNameLabel("GitHub", [{ type: "rectangle" }]), false);
+});
+
+test("local brand images are optional and reject unsafe paths", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(null, { status: 404 });
+    assert.equal((await loadLocalBrandIcons("./")).size, 0);
+    globalThis.fetch = async () => Response.json({
+      chatgpt: "chatgpt.png",
+      terraform: "terraform.png",
+      docker: "docker.png",
+    });
+    const icons = await loadLocalBrandIcons("./");
+    assert.equal(icons.get("chatgpt"), "./local-brand-icons/chatgpt.png");
+    assert.equal(icons.get("terraform"), "./local-brand-icons/terraform.png");
+    assert.equal(icons.get("docker"), "./local-brand-icons/docker.png");
+    globalThis.fetch = async () => Response.json({ github: "../github.png" });
+    await assert.rejects(loadLocalBrandIcons("./"), /invalid/);
   } finally {
     globalThis.fetch = originalFetch;
   }

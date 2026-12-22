@@ -5,7 +5,7 @@ TypeScript, Vite, and Excalidraw. The desktop shell uses Tauri 2 and the native
 macOS WebView; it does not bundle Chromium.
 
 The existing Excalidraw canvas and local icon libraries remain the application
-frontend. Create and switch between independent pages using the page bar; rename
+frontend. Create and switch between independent pages using the page dropdown; rename
 the current page in its name field, or remove it with the delete button. Pages
 and their drawings are saved locally in the browser or desktop WebView's
 IndexedDB. Existing single-board data is preserved as the first page. Local
@@ -23,8 +23,20 @@ filter them, and click an icon or drag it onto the current page. Use **Show
 more icons** to browse beyond the first results. Search also understands common
 aliases. Star an entry for **Favorites**; **Recently used** tracks insertions.
 Both lists are stored locally in the browser or desktop WebView.
+In **My architecture templates**, name and save the entire current page, then
+select and insert a copy on any page. Templates include embedded images and are
+stored in the same local IndexedDB as the pages. They are not synced or backed
+up; deleting a template does not affect drawings already inserted.
 Newly inserted icons include an editable name beneath the artwork, grouped
-with it so they move together. Existing drawings are not changed.
+with it so they move together. Editable icon names use Cascadia Code by default.
+New pages start with a black canvas and white stroke; existing pages retain
+their saved settings. Icons that already contain their name do not
+receive a duplicate label. Existing drawings are not changed.
+The arrowhead controls show separate grids of available styles for the start
+and end of an arrow. When you select the arrow tool, new arrows default to a
+flat start and a filled triangle end; either end can be changed.
+Select a curved arrow and choose **Shape curve** to drag its points and segment
+handles; choose **Done shaping** or press Escape to finish.
 For example, search `load balancer`, `loadbalancer`, `ELB`, `ALB`, or `NLB`
 to find the corresponding AWS load-balancing icons.
 
@@ -45,6 +57,37 @@ so they cannot accidentally be included in the GitHub Pages deployment. To
 include them in a personal desktop build, use
 `ITKDRAW_INCLUDE_LOCAL_AWS=1 npm run desktop:build:mac`; do not redistribute
 that build without permission. The local AWS SVGs insert as images.
+When the local collection is available, it replaces the legacy AWS entries in
+the icon browser and the automatically loaded Excalidraw library. Builds without
+the local package retain the legacy AWS entries.
+
+For personal use, import an Azure icon package containing an `Icons` directory:
+
+```sh
+node scripts/import-local-azure-icons.mjs "/path/to/Azure_Public_Service_Icons"
+```
+
+The SVGs are stored in Git-ignored `public/local-azure-icons/`. They appear in
+the Azure category and replace the legacy Microsoft Azure collection while
+available; otherwise the legacy icons remain. Normal builds exclude these files.
+Review the package's Microsoft terms before sharing a build containing them.
+
+User-supplied ChatGPT, GitHub, Claude, GitHub Actions, Terraform, and Docker PNGs can be
+kept in the Git-ignored `public/local-brand-icons/` directory. Its
+`manifest.json` maps `chatgpt`, `github`, `claude`, `github-actions`,
+`terraform`, and `docker` to PNG filenames in that directory. The supplied GitHub image already
+contains its name, so it is inserted without an extra label. Other local images
+receive an editable label. Existing board items are not changed.
+
+Local brand images are excluded from normal builds. For a personal desktop
+build containing all three local collections, run:
+
+```sh
+ITKDRAW_INCLUDE_LOCAL_AWS=1 ITKDRAW_INCLUDE_LOCAL_AZURE=1 ITKDRAW_INCLUDE_LOCAL_BRAND_ICONS=1 npm run desktop:build:mac
+```
+
+These local images are not included when pushing the repository; review their
+rights and brand guidelines before sharing any build containing them.
 
 Technology entries without verified artwork are labeled **Logo unavailable**
 and insert a text label instead. The older collections are still available and
@@ -52,7 +95,8 @@ marked **Legacy**; their artwork has not been independently reviewed for
 licensing. Duplicate names within a legacy category are shown once in the
 custom browser; the original collections remain in Excalidraw's library.
 
-ChatGPT, Claude, GitHub Copilot and Visual Studio Code are text-only entries:
+Without local artwork, ChatGPT and Claude remain text-only entries, as do
+GitHub Copilot and Visual Studio Code:
 their respective [OpenAI](https://openai.com/brand/),
 [Anthropic](https://www.anthropic.com/legal/trademark-guidelines),
 [GitHub](https://brand.github.com/foundations/logo) and

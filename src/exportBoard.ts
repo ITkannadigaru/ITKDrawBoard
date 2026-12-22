@@ -18,7 +18,7 @@ function getScenes(board: SavedBoard, api: ExcalidrawAPI, activeOnly = false) {
     const data = page.id === board.activePageId ? activeScene : page.scene;
     const scene = data
       ? restore(JSON.parse(data) as Pick<ImportedDataState, "appState" | "elements" | "files">, null, null)
-      : restore({ appState: { viewBackgroundColor: "#111318" }, elements: [], files: {} }, null, null);
+      : restore({ appState: { viewBackgroundColor: "#000000" }, elements: [], files: {} }, null, null);
     const elements = scene.elements.filter(
       (element): element is typeof element & NonDeletedExcalidrawElement => !element.isDeleted,
     );

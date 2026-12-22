@@ -1,3 +1,15 @@
+export function hasIconNameLabel(
+  name: string,
+  elements: readonly { type: string; text?: string }[],
+) {
+  const normalize = (value: string) =>
+    value.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+  const target = normalize(name);
+  return Boolean(target) && elements.some(
+    (element) => element.type === "text" && normalize(element.text ?? "") === target,
+  );
+}
+
 export function wrapIconLabel(
   name: string,
   maxWidth: number,
