@@ -26,7 +26,9 @@ more icons** to browse beyond the first results. Search also understands common
 aliases. Star an entry for **Favorites**; **Recently used** tracks insertions.
 Both lists are stored locally in the browser or desktop WebView.
 In the **Templates** tab, use **My architecture templates** to name and save the entire current page, then
-select and insert a copy on any page. Templates include embedded images and are
+select and insert a copy on any page. Drag icons or starter, architecture, and
+saved templates onto the canvas to place them where you drop; clicking still
+inserts them at the canvas center. Templates include embedded images and are
 stored in the same local IndexedDB as the pages. They are not synced; deleting a
 template does not affect drawings already inserted.
 Newly inserted icons include an editable name beneath the artwork, grouped
@@ -35,8 +37,9 @@ New pages start with a black canvas and white stroke; existing pages retain
 their saved settings. Icons that already contain their name do not
 receive a duplicate label. Existing drawings are not changed.
 The arrowhead controls show separate grids of available styles for the start
-and end of an arrow. When you select the arrow tool, new arrows default to a
-flat start and a filled triangle end; either end can be changed.
+and end of an arrow. When you select the arrow tool, new arrows default to an
+elbow connector, a flat start, and a filled triangle end; either arrowhead can
+be changed.
 Select a curved arrow and choose **Shape curve** to drag its points and segment
 handles; choose **Done shaping** or press Escape to finish.
 Select an individual shape and choose **Connect to shape** in its properties,

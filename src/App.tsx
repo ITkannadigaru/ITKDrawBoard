@@ -171,6 +171,9 @@ const boardThemes = [
 ];
 
 const ICON_DRAG_TYPE = "application/x-itkdraw-icon";
+const STARTER_TEMPLATE_DRAG_TYPE = "application/x-itkdraw-starter-template";
+const ARCHITECTURE_TEMPLATE_DRAG_TYPE = "application/x-itkdraw-architecture-template";
+const SAVED_TEMPLATE_DRAG_TYPE = "application/x-itkdraw-saved-template";
 
 function colorLuminance(color: string) {
   const shortHex = /^#([\da-f])([\da-f])([\da-f])$/i.exec(color);
@@ -579,14 +582,24 @@ async function insertIcon(
   }
 }
 
-function addTemplate(api: ExcalidrawAPI, nodes: string[]) {
+function addTemplate(
+  api: ExcalidrawAPI,
+  nodes: string[],
+  dropPosition?: { clientX: number; clientY: number },
+) {
   const gap = 48;
   const cardWidth = 190;
   const cardHeight = 104;
   const totalWidth = nodes.length * cardWidth + (nodes.length - 1) * gap;
-  const { width, height, scrollX, scrollY, zoom } = api.getAppState();
-  const startX = (width / 2 - scrollX) / zoom.value - totalWidth / 2;
-  const startY = (height / 2 - scrollY) / zoom.value - cardHeight / 2;
+  const appState = api.getAppState();
+  const center = dropPosition
+    ? viewportCoordsToSceneCoords(dropPosition, appState)
+    : {
+        x: (appState.width / 2 - appState.scrollX) / appState.zoom.value,
+        y: (appState.height / 2 - appState.scrollY) / appState.zoom.value,
+      };
+  const startX = center.x - totalWidth / 2;
+  const startY = center.y - cardHeight / 2;
   const colors = ["#172A3A", "#282238", "#2B271B", "#172B27"];
 
   const cards = nodes.map((text, index) => ({
@@ -625,7 +638,9 @@ function addTemplate(api: ExcalidrawAPI, nodes: string[]) {
   api.updateScene({
     elements: [...api.getSceneElements(), ...elements],
   });
-  api.scrollToContent(elements, { fitToContent: true, duration: 350 });
+  if (!dropPosition) {
+    api.scrollToContent(elements, { fitToContent: true, duration: 350 });
+  }
 }
 
 function addTeachingPrompt(api: ExcalidrawAPI, title: string, color: string) {
@@ -686,12 +701,19 @@ function IconLibrary({
   recent: string[];
   onInsert: (icon: IconEntry, position?: { clientX: number; clientY: number }) => void;
   onFavorite: (id: string) => void;
-  onAddTemplate: (icons: IconEntry[], template: "gitops" | "aws-kubernetes") => void;
+  onAddTemplate: (
+    icons: IconEntry[],
+    template: "gitops" | "aws-kubernetes",
+    position?: { clientX: number; clientY: number },
+  ) => void;
   savedTemplates: SavedTemplate[] | null;
   selectedTemplateId: string;
   onSelectTemplate: (id: string) => void;
   onSaveTemplate: (name: string) => Promise<boolean>;
-  onInsertTemplate: () => void;
+  onInsertTemplate: (
+    position?: { clientX: number; clientY: number },
+    templateId?: string,
+  ) => void;
   onDeleteTemplate: () => void;
   templateBusy: boolean;
   templateError: string | null;
@@ -985,7 +1007,13 @@ function IconLibrary({
               {templates.map(({ title, nodes }) => (
                 <button
                   key={title}
+                  draggable
                   onClick={() => addTemplate(api, nodes)}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData(STARTER_TEMPLATE_DRAG_TYPE, title);
+                    event.dataTransfer.effectAllowed = "copy";
+                  }}
+                  title="Click to add at the center, or drag onto the canvas"
                   type="button"
                 >
                   {title}
@@ -1030,7 +1058,19 @@ function IconLibrary({
                   ))}
                 </select>
                 <div className="teaching-studio__template-grid">
-                  <button disabled={templateBusy} onClick={onInsertTemplate} type="button">Insert on this page</button>
+                  <button
+                    disabled={templateBusy}
+                    draggable={!templateBusy}
+                    onClick={() => onInsertTemplate()}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData(SAVED_TEMPLATE_DRAG_TYPE, selectedTemplateId);
+                      event.dataTransfer.effectAllowed = "copy";
+                    }}
+                    title="Click to add at the center, or drag onto the canvas"
+                    type="button"
+                  >
+                    Insert on this page
+                  </button>
                   <button disabled={templateBusy} onClick={onDeleteTemplate} type="button">Delete template</button>
                 </div>
               </>
@@ -1045,15 +1085,27 @@ function IconLibrary({
             </p>
             <div className="teaching-studio__template-grid">
               <button
+                draggable
                 onClick={() => onAddTemplate(architectureIcons, "gitops")}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(ARCHITECTURE_TEMPLATE_DRAG_TYPE, "gitops");
+                  event.dataTransfer.effectAllowed = "copy";
+                }}
+                title="Click to add at the center, or drag onto the canvas"
                 type="button"
               >
                 GitOps CI/CD delivery
               </button>
               <button
+                draggable
                 onClick={() =>
                   onAddTemplate(architectureIcons, "aws-kubernetes")
                 }
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(ARCHITECTURE_TEMPLATE_DRAG_TYPE, "aws-kubernetes");
+                  event.dataTransfer.effectAllowed = "copy";
+                }}
+                title="Click to add at the center, or drag onto the canvas"
                 type="button"
               >
                 AWS + Kubernetes platform
@@ -1309,10 +1361,23 @@ export default function App() {
       .catch((error: unknown) => setLibraryError(`Could not insert ${icon.name}: ${error instanceof Error ? error.message : String(error)}`));
   }, [api, saveIconPreferences]);
 
-  const addTemplate = useCallback((templateIcons: IconEntry[], template: "gitops" | "aws-kubernetes") => {
+  const addArchitectureDiagram = useCallback((
+    templateIcons: IconEntry[],
+    template: "gitops" | "aws-kubernetes",
+    position?: { clientX: number; clientY: number },
+  ) => {
     if (!api || !boardRef.current) return;
     const pageId = boardRef.current.activePageId;
-    void addArchitectureTemplate(api, templateIcons, template, () => boardRef.current?.activePageId === pageId)
+    const scenePosition = position
+      ? viewportCoordsToSceneCoords(position, api.getAppState())
+      : undefined;
+    void addArchitectureTemplate(
+      api,
+      templateIcons,
+      template,
+      () => boardRef.current?.activePageId === pageId,
+      scenePosition,
+    )
       .then(() => setLibraryError(null))
       .catch((error: unknown) => setLibraryError(`Could not insert the ${template} template: ${error instanceof Error ? error.message : String(error)}`));
   }, [api]);
@@ -1373,8 +1438,11 @@ export default function App() {
     }
   }, [api, savedTemplates]);
 
-  const insertSavedTemplate = useCallback(() => {
-    const template = savedTemplates?.find(({ id }) => id === selectedTemplateId);
+  const insertSavedTemplate = useCallback((
+    position?: { clientX: number; clientY: number },
+    templateId = selectedTemplateId,
+  ) => {
+    const template = savedTemplates?.find(({ id }) => id === templateId);
     if (!api || !template) return;
     try {
       const parsed: unknown = JSON.parse(template.scene);
@@ -1384,17 +1452,25 @@ export default function App() {
       const restored = restore(parsed as Pick<ImportedDataState, "appState" | "elements" | "files">, null, null);
       if (!restored.elements.length) throw new Error("The template is empty.");
       const [x1, y1, x2, y2] = getCommonBounds(restored.elements);
-      const { width, height, scrollX, scrollY, zoom } = api.getAppState();
+      const appState = api.getAppState();
+      const center = position
+        ? viewportCoordsToSceneCoords(position, appState)
+        : {
+            x: (appState.width / 2 - appState.scrollX) / appState.zoom.value,
+            y: (appState.height / 2 - appState.scrollY) / appState.zoom.value,
+          };
       const copy = duplicateTemplate(restored.elements, restored.files, {
-        x: (width / 2 - scrollX) / zoom.value - (x1 + x2) / 2,
-        y: (height / 2 - scrollY) / zoom.value - (y1 + y2) / 2,
+        x: center.x - (x1 + x2) / 2,
+        y: center.y - (y1 + y2) / 2,
       });
       api.addFiles(copy.files);
       api.updateScene({
         elements: [...api.getSceneElements(), ...copy.elements],
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       });
-      api.scrollToContent(copy.elements, { fitToContent: false, duration: 250 });
+      if (!position) {
+        api.scrollToContent(copy.elements, { fitToContent: false, duration: 250 });
+      }
       setTemplateError(null);
     } catch (error) {
       setTemplateError(`Could not insert template: ${error instanceof Error ? error.message : String(error)}`);
@@ -1806,28 +1882,67 @@ export default function App() {
     });
   };
 
-  const isIconCanvasDrag = (event: DragEvent<HTMLDivElement>) =>
-    event.dataTransfer.types.includes(ICON_DRAG_TYPE) &&
+  const isLibraryCanvasDrag = (event: DragEvent<HTMLDivElement>) =>
+    (
+      event.dataTransfer.types.includes(ICON_DRAG_TYPE) ||
+      event.dataTransfer.types.includes(STARTER_TEMPLATE_DRAG_TYPE) ||
+      event.dataTransfer.types.includes(ARCHITECTURE_TEMPLATE_DRAG_TYPE) ||
+      event.dataTransfer.types.includes(SAVED_TEMPLATE_DRAG_TYPE)
+    ) &&
     event.target instanceof Element &&
     Boolean(event.target.closest("canvas.excalidraw__canvas.interactive"));
 
-  const handleIconDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!isIconCanvasDrag(event)) return;
+  const handleLibraryDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!isLibraryCanvasDrag(event)) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = "copy";
   };
 
-  const handleIconDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!isIconCanvasDrag(event)) return;
+  const handleLibraryDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!isLibraryCanvasDrag(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    const icon = icons.find(({ id }) => id === event.dataTransfer.getData(ICON_DRAG_TYPE));
-    if (!api || !icon) {
-      setLibraryError("The dragged icon could not be added. Please try again.");
+
+    const position = { clientX: event.clientX, clientY: event.clientY };
+    if (event.dataTransfer.types.includes(ICON_DRAG_TYPE)) {
+      const icon = icons.find(({ id }) => id === event.dataTransfer.getData(ICON_DRAG_TYPE));
+      if (!api || !icon) {
+        setLibraryError("The dragged icon could not be added. Please try again.");
+        return;
+      }
+      addIcon(icon, position);
       return;
     }
-    addIcon(icon, { clientX: event.clientX, clientY: event.clientY });
+
+    if (event.dataTransfer.types.includes(STARTER_TEMPLATE_DRAG_TYPE)) {
+      const title = event.dataTransfer.getData(STARTER_TEMPLATE_DRAG_TYPE);
+      const template = templates.find((item) => item.title === title);
+      if (!api || !template) {
+        setLibraryError("The dragged template could not be added. Please try again.");
+        return;
+      }
+      addTemplate(api, template.nodes, position);
+      setLibraryError(null);
+      return;
+    }
+
+    if (event.dataTransfer.types.includes(ARCHITECTURE_TEMPLATE_DRAG_TYPE)) {
+      const template = event.dataTransfer.getData(ARCHITECTURE_TEMPLATE_DRAG_TYPE);
+      if (template !== "gitops" && template !== "aws-kubernetes") {
+        setLibraryError("The dragged template could not be added. Please try again.");
+        return;
+      }
+      addArchitectureDiagram(icons, template, position);
+      return;
+    }
+
+    const templateId = event.dataTransfer.getData(SAVED_TEMPLATE_DRAG_TYPE);
+    if (!savedTemplates?.some(({ id }) => id === templateId)) {
+      setTemplateError("The dragged template could not be found.");
+      return;
+    }
+    insertSavedTemplate(position, templateId);
   };
 
   const setPresentationMode = (presenting: boolean) => {
@@ -1916,8 +2031,8 @@ export default function App() {
       ref={appShellRef}
       inert={backupBusy}
       className={`app-shell${isPresenting ? " is-presenting" : ""}${activeGridStyle === "dots" ? " has-dot-grid" : ""}${openPanel === "icons" ? " has-open-icon-panel" : ""}`}
-      onDragOverCapture={handleIconDragOver}
-      onDropCapture={handleIconDrop}
+      onDragOverCapture={handleLibraryDragOver}
+      onDropCapture={handleLibraryDrop}
       style={gridStyle}
     >
       {activePage && (
@@ -1980,7 +2095,7 @@ export default function App() {
         </nav>
       )}
       {api && icons.length > 0 && (
-        <IconLibrary api={api} icons={icons} favorites={iconPreferences.favorites} recent={iconPreferences.recent} onInsert={addIcon} onFavorite={toggleFavorite} onAddTemplate={addTemplate} savedTemplates={savedTemplates} selectedTemplateId={selectedTemplateId} onSelectTemplate={setSelectedTemplateId} onSaveTemplate={saveCurrentTemplate} onInsertTemplate={insertSavedTemplate} onDeleteTemplate={() => void deleteSavedTemplate()} templateBusy={templateBusy} templateError={templateError} preferenceError={preferenceError} isOpen={openPanel === "icons"} onToggle={() => togglePanel("icons")} onClose={() => setOpenPanel(null)} />
+        <IconLibrary api={api} icons={icons} favorites={iconPreferences.favorites} recent={iconPreferences.recent} onInsert={addIcon} onFavorite={toggleFavorite} onAddTemplate={addArchitectureDiagram} savedTemplates={savedTemplates} selectedTemplateId={selectedTemplateId} onSelectTemplate={setSelectedTemplateId} onSaveTemplate={saveCurrentTemplate} onInsertTemplate={insertSavedTemplate} onDeleteTemplate={() => void deleteSavedTemplate()} templateBusy={templateBusy} templateError={templateError} preferenceError={preferenceError} isOpen={openPanel === "icons"} onToggle={() => togglePanel("icons")} onClose={() => setOpenPanel(null)} />
       )}
       {api && (
         <>

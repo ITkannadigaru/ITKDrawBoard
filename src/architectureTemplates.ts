@@ -470,10 +470,11 @@ async function addGitOpsPipeline(
   api: ExcalidrawAPI,
   icons: readonly ArchitectureIcon[],
   isCurrentPage: () => boolean,
+  position?: { x: number; y: number },
 ) {
   const { width, height, scrollX, scrollY, zoom } = api.getAppState();
-  const centerX = (width / 2 - scrollX) / zoom.value;
-  const centerY = (height / 2 - scrollY) / zoom.value;
+  const centerX = position?.x ?? (width / 2 - scrollX) / zoom.value;
+  const centerY = position?.y ?? (height / 2 - scrollY) / zoom.value;
   const rows = [
     { service: "Frontend", offsetY: -230 },
     { service: "Backend", offsetY: -50 },
@@ -619,10 +620,11 @@ async function addAwsKubernetesArchitecture(
   api: ExcalidrawAPI,
   icons: readonly ArchitectureIcon[],
   isCurrentPage: () => boolean,
+  position?: { x: number; y: number },
 ) {
   const { width, height, scrollX, scrollY, zoom } = api.getAppState();
-  const centerX = (width / 2 - scrollX) / zoom.value;
-  const centerY = (height / 2 - scrollY) / zoom.value;
+  const centerX = position?.x ?? (width / 2 - scrollX) / zoom.value;
+  const centerY = position?.y ?? (height / 2 - scrollY) / zoom.value;
   const placements: Placement[] = [
     {
       key: "devops",
@@ -785,12 +787,13 @@ export async function addArchitectureTemplate(
   icons: readonly ArchitectureIcon[],
   template: "gitops" | "aws-kubernetes",
   isCurrentPage: () => boolean,
+  position?: { x: number; y: number },
 ) {
   await document.fonts.load("13px Cascadia");
   if (!isCurrentPage()) throw new Error("The page changed before the template could be inserted.");
   if (template === "gitops") {
-    await addGitOpsPipeline(api, icons, isCurrentPage);
+    await addGitOpsPipeline(api, icons, isCurrentPage, position);
   } else {
-    await addAwsKubernetesArchitecture(api, icons, isCurrentPage);
+    await addAwsKubernetesArchitecture(api, icons, isCurrentPage, position);
   }
 }
