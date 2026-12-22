@@ -57,10 +57,11 @@ For personal use, import an AWS icon package downloaded from
 node scripts/import-local-aws-icons.mjs "/path/to/Icon-package"
 ```
 
-The imported files live in `public/local-aws-icons/`, which Git ignores. The
-development server can use them locally. Normal production builds exclude them
-so they cannot accidentally be included in the GitHub Pages deployment. To
-include them in a personal desktop build, use
+The imported files live in `public/local-aws-icons/`. The development server
+can use them locally. Normal production builds exclude them by default; the
+GitHub Pages workflow explicitly includes them, so updated AWS icons appear
+after the change is merged to `main` and the deployment completes. To include
+them in a personal desktop build, use
 `ITKDRAW_INCLUDE_LOCAL_AWS=1 npm run desktop:build:mac`; do not redistribute
 that build without permission. The local AWS SVGs insert as images.
 When the local collection is available, it replaces the legacy AWS entries in
