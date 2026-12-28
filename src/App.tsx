@@ -60,6 +60,9 @@ import { hasIconNameLabel, wrapIconLabel } from "./iconLabels";
 import { exportCurrentJpeg, printAllPages } from "./exportBoard";
 import { createBackup, mergeBackup, parseBackup } from "./boardBackup";
 import PageManager from "./PageManager";
+import CodeBlockEditor from "./CodeBlockEditor";
+import { getCodeBlock } from "./codeBlock";
+import TemplatePreview from "./TemplatePreview";
 
 type IconEntry = {
   id: string;
@@ -747,6 +750,7 @@ function IconLibrary({
   selectedTemplateId,
   onSelectTemplate,
   onSaveTemplate,
+  onUpdateTemplate,
   onInsertTemplate,
   onDeleteTemplate,
   templateBusy,
@@ -778,6 +782,7 @@ function IconLibrary({
   selectedTemplateId: string;
   onSelectTemplate: (id: string) => void;
   onSaveTemplate: (name: string, selectionOnly: boolean) => Promise<boolean>;
+  onUpdateTemplate: () => void;
   onInsertTemplate: (position?: DropPosition, templateId?: string) => void;
   onDeleteTemplate: () => void;
   templateBusy: boolean;
@@ -1071,6 +1076,30 @@ function IconLibrary({
           <div id="library-templates" className="teaching-studio__tab-content" role="tabpanel" aria-labelledby="library-tab-templates">
           <div className="teaching-studio__section">
             <h2>Start a diagram</h2>
+            {!!savedTemplates?.length && (
+              <>
+                <h3>Your saved diagrams</h3>
+                <div className="teaching-studio__template-grid">
+                  {savedTemplates.map((template) => (
+                    <button
+                      aria-label={`Add saved template ${template.name}`}
+                      className="teaching-studio__saved-card"
+                      disabled={templateBusy}
+                      draggable={!templateBusy}
+                      key={template.id}
+                      onClick={() => onInsertTemplate(undefined, template.id)}
+                      onDragStart={(event) => startTemplateDrag(event, `saved:${template.id}`)}
+                      title={`Click or drag ${template.name} onto the canvas`}
+                      type="button"
+                    >
+                      <TemplatePreview template={template} />
+                      <span>{template.name}</span>
+                    </button>
+                  ))}
+                </div>
+                <h3>Starter diagrams</h3>
+              </>
+            )}
             <div className="teaching-studio__template-grid">
               {templates.map(({ title, nodes }, index) => (
                 <button
@@ -1143,6 +1172,7 @@ function IconLibrary({
                     title="Click or drag the selected template onto the canvas"
                     type="button"
                   >Insert on this page</button>
+                  <button disabled={templateBusy} onClick={onUpdateTemplate} type="button">Update from selection</button>
                   <button disabled={templateBusy} onClick={onDeleteTemplate} type="button">Delete template</button>
                 </div>
               </>
@@ -1213,11 +1243,17 @@ function LibraryToolbar({
   activeTab,
   isOpen,
   onOpen,
+  onNewCode,
+  onEditCode,
+  hasSelectedCode,
 }: {
   rootRef: React.RefObject<HTMLDivElement | null>;
   activeTab: LibraryTab;
   isOpen: boolean;
   onOpen: (tab: LibraryTab) => void;
+  onNewCode: () => void;
+  onEditCode: () => void;
+  hasSelectedCode: boolean;
 }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1241,7 +1277,8 @@ function LibraryToolbar({
     };
   }, [rootRef]);
   return slot && createPortal(
-    (["icons", "templates"] as const).map((tab) => (
+    <>
+    {(["icons", "templates"] as const).map((tab) => (
       <button
         aria-expanded={isOpen && activeTab === tab}
         key={tab}
@@ -1250,7 +1287,10 @@ function LibraryToolbar({
       >
         {tab === "icons" ? "Icons" : "Templates"}
       </button>
-    )),
+    ))}
+    <button onClick={onNewCode} type="button">Code block</button>
+    {hasSelectedCode && <button onClick={onEditCode} type="button">Edit code block</button>}
+    </>,
     slot,
   );
 }
@@ -1382,6 +1422,7 @@ export default function App() {
     zoom: 1,
   });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [codeEditor, setCodeEditor] = useState<{ block: ExcalidrawElement | null } | null>(null);
   const [penActive, setPenActive] = useState(false);
   const [currentStrokeWidth, setCurrentStrokeWidth] = useState(1);
   const appShellRef = useRef<HTMLDivElement>(null);
@@ -1592,14 +1633,19 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
-  const saveCurrentTemplate = useCallback(async (name: string, selectionOnly: boolean): Promise<boolean> => {
+  const saveCurrentTemplate = useCallback(async (name: string, selectionOnly: boolean, updateId?: string): Promise<boolean> => {
     if (!api || !savedTemplates || templateBusyRef.current) return false;
-    const trimmed = name.trim();
+    const existing = updateId ? savedTemplates.find((template) => template.id === updateId) : undefined;
+    if (updateId && !existing) {
+      setTemplateError("The selected template is no longer available.");
+      return false;
+    }
+    const trimmed = existing?.name ?? name.trim();
     if (!trimmed) {
       setTemplateError("Enter a template name.");
       return false;
     }
-    if (savedTemplates.some((template) => template.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase())) {
+    if (!existing && savedTemplates.some((template) => template.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase())) {
       setTemplateError("A template with that name already exists.");
       return false;
     }
@@ -1616,17 +1662,20 @@ export default function App() {
       setTemplateError("An image is not available yet. Wait for it to load before saving.");
       return false;
     }
+    if (existing && !window.confirm(`Replace template "${existing.name}" with the current selection? Existing drawings will not change.`)) return false;
     templateBusyRef.current = true;
     setTemplateBusy(true);
     try {
       const copied = selectionOnly ? duplicateTemplate(elements, files, { x: 0, y: 0 }) : null;
       const templateFiles = copied ? Object.fromEntries(copied.files.map((file) => [file.id, file])) : files;
       const template: SavedTemplate = {
-        id: crypto.randomUUID(),
+        id: existing?.id ?? crypto.randomUUID(),
         name: trimmed,
         scene: serializeAsJSON(copied?.elements ?? elements, appState, templateFiles, "local"),
       };
-      const next = [...savedTemplates, template];
+      const next = existing
+        ? savedTemplates.map((item) => item.id === existing.id ? template : item)
+        : [...savedTemplates, template];
       await saveTemplates(next);
       setSavedTemplates(next);
       setSelectedTemplateId(template.id);
@@ -2166,6 +2215,8 @@ export default function App() {
   };
 
   const activePage = board?.pages.find(({ id }) => id === board.activePageId);
+  const selectedCodeBlock = elements.find((element) =>
+    selectedIds.includes(element.id) && !element.isDeleted && getCodeBlock(element)) ?? null;
   const activeGridStyle = gridView.snap ? "line" : activePage?.gridStyle === "dots" ? "dots" : "none";
   const isLightBackground = (colorLuminance(canvasColor) ?? 0) > 0.3;
   const gridSpacing = gridView.size * gridView.zoom;
@@ -2276,17 +2327,20 @@ export default function App() {
           )}
         </nav>
       )}
-      {api && icons.length > 0 && (
+      {api && (
         <>
           <LibraryToolbar rootRef={appShellRef} activeTab={libraryTab} isOpen={openPanel === "icons"} onOpen={(tab) => {
             if (openPanel !== "icons") api.updateScene({ appState: { openPopup: null, openMenu: null, openSidebar: null } });
             setReplacementId(null);
             setOpenPanel(openPanel === "icons" && libraryTab === tab ? null : "icons");
             setLibraryTab(tab);
-          }} />
-          <IconLibrary api={api} icons={icons} favorites={iconPreferences.favorites} recent={iconPreferences.recent} onInsert={addIcon} onFavorite={toggleFavorite} onAddTemplate={addTemplate} savedTemplates={savedTemplates} selectedTemplateId={selectedTemplateId} onSelectTemplate={setSelectedTemplateId} onSaveTemplate={saveCurrentTemplate} onInsertTemplate={insertSavedTemplate} onDeleteTemplate={() => void deleteSavedTemplate()} templateBusy={templateBusy} templateError={templateError} preferenceError={preferenceError} isOpen={openPanel === "icons"} onClose={closePanel} libraryTab={libraryTab} setLibraryTab={(tab) => { if (tab !== "icons") setReplacementId(null); setLibraryTab(tab); }} replacing={!!replacementId} onCancelReplacement={() => setReplacementId(null)} query={iconQuery} setQuery={setIconQuery} category={iconCategory} setCategory={setIconCategory} />
+          }} onNewCode={() => { closePanel(); setCodeEditor({ block: null }); }} onEditCode={() => {
+            if (selectedCodeBlock) { closePanel(); setCodeEditor({ block: selectedCodeBlock }); }
+          }} hasSelectedCode={!!selectedCodeBlock} />
+          {icons.length > 0 && <IconLibrary api={api} icons={icons} favorites={iconPreferences.favorites} recent={iconPreferences.recent} onInsert={addIcon} onFavorite={toggleFavorite} onAddTemplate={addTemplate} savedTemplates={savedTemplates} selectedTemplateId={selectedTemplateId} onSelectTemplate={setSelectedTemplateId} onSaveTemplate={saveCurrentTemplate} onUpdateTemplate={() => void saveCurrentTemplate("", true, selectedTemplateId)} onInsertTemplate={insertSavedTemplate} onDeleteTemplate={() => void deleteSavedTemplate()} templateBusy={templateBusy} templateError={templateError} preferenceError={preferenceError} isOpen={openPanel === "icons"} onClose={closePanel} libraryTab={libraryTab} setLibraryTab={(tab) => { if (tab !== "icons") setReplacementId(null); setLibraryTab(tab); }} replacing={!!replacementId} onCancelReplacement={() => setReplacementId(null)} query={iconQuery} setQuery={setIconQuery} category={iconCategory} setCategory={setIconCategory} />}
         </>
       )}
+      {api && codeEditor && <CodeBlockEditor key={`${activePageId}-${codeEditor.block?.id ?? "new"}`} api={api} selectedBlock={codeEditor.block} onClose={() => setCodeEditor(null)} />}
       {api && (
         <>
           <HighlightLayer

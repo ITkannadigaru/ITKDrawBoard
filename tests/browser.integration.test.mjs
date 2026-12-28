@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("board saves bound arrows and restores a backup alongside existing pages", {
   skip: !buildDir || !chromePath ? "Set ITKDRAW_INTEGRATION_DIR and ITKDRAW_CHROME_PATH to run browser integration." : false,
-  timeout: 80_000,
+  timeout: 110_000,
 }, async () => {
   const root = resolve(buildDir);
   const mimeTypes = {
@@ -513,6 +513,70 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
     assert.ok(savedSelection.some((element) => element.type === "rectangle"));
     assert.ok(savedSelection.some((element) => element.type === "text" && element.text === "Source label"));
     assert.ok(!savedSelection.some((element) => element.type === "arrow"), "Unselected connectors should not be included");
+
+    await waitFor(`(() => {
+      const img = document.querySelector('button[aria-label="Add saved template Selected architecture"] img');
+      return !!img && img.complete && img.naturalWidth > 0;
+    })()`);
+    const savedId = await evaluate('document.querySelector(\'select[aria-label="Saved architecture templates"]\').value');
+    await evaluate('window.confirm = () => true; [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Update from selection").click()');
+    await waitFor(`(async () => {
+      const db = await new Promise((resolve) => { const request = indexedDB.open("itk-architecture-studio"); request.onsuccess = () => resolve(request.result); });
+      const templates = await new Promise((resolve) => { const request = db.transaction("scene").objectStore("scene").get("templates-v1"); request.onsuccess = () => resolve(request.result); });
+      db.close();
+      const template = templates.find((item) => item.id === ${JSON.stringify(savedId)});
+      const elements = template && JSON.parse(template.scene).elements;
+      return !!elements && elements.some((element) => element.text === "Source label") &&
+        !elements.some((element) => element.id === ${JSON.stringify(savedSelection[0].id)});
+    })()`);
+    const beforeCard = await evaluate(`(async () => (await ${currentElements}).length)()`);
+    await evaluate('document.querySelector(\'button[aria-label="Add saved template Selected architecture"]\').click()');
+    await waitFor(`(async () => (await ${currentElements}).length > ${beforeCard})()`);
+
+    const firstCode = '  <h1>ನಮಸ್ಕಾರ</h1>\n\tprint("hello")\n';
+    await evaluate('[...document.querySelectorAll(".library-toolbar button")].find((button) => button.textContent === "Code block").click()');
+    await waitFor('!!document.querySelector(\'[role="dialog"] textarea[aria-label="Code"]\')');
+    await evaluate(`(() => {
+      const language = document.querySelector('select[aria-label="Code language"]');
+      language.value = "HTML";
+      language.dispatchEvent(new Event("change", { bubbles: true }));
+      const input = document.querySelector('textarea[aria-label="Code"]');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, ${JSON.stringify(firstCode)});
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      [...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent.trim() === "Add to canvas").click();
+    })()`);
+    await waitFor(`(async () => (await ${currentElements}).some((element) => element.customData?.itkCodeBlock?.code === ${JSON.stringify(firstCode)}))()`);
+    await waitFor('[...document.querySelectorAll(".library-toolbar button")].some((button) => button.textContent === "Edit code block")');
+    await evaluate('[...document.querySelectorAll(".library-toolbar button")].find((button) => button.textContent === "Edit code block").click()');
+    await waitFor('!!document.querySelector(\'[role="dialog"] textarea[aria-label="Code"]\')');
+    assert.equal(await evaluate('document.querySelector(\'textarea[aria-label="Code"]\').value'), firstCode);
+    assert.equal(await evaluate('document.querySelector(\'select[aria-label="Code language"]\').value'), "HTML");
+    await evaluate(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value) => { window.__copiedCode = value; } } })`);
+    await evaluate('[...document.querySelectorAll(\'[role="dialog"] button\')].find((button) => button.textContent.trim() === "Copy code").click()');
+    await waitFor("window.__copiedCode !== undefined");
+    assert.equal(await evaluate("window.__copiedCode"), firstCode);
+    const updatedCode = 'def greet():\n    return "hello"\n';
+    await evaluate(`(() => {
+      const language = document.querySelector('select[aria-label="Code language"]');
+      language.value = "Python";
+      language.dispatchEvent(new Event("change", { bubbles: true }));
+      const input = document.querySelector('textarea[aria-label="Code"]');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, ${JSON.stringify(updatedCode)});
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      [...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent.trim() === "Save changes").click();
+    })()`);
+    await waitFor(`(async () => (await ${currentElements}).some((element) => element.customData?.itkCodeBlock?.language === "Python" && element.customData.itkCodeBlock.code === ${JSON.stringify(updatedCode)}))()`);
+    await reload();
+    await waitFor('!!document.querySelector("input[aria-label=Rectangle]") && document.body.innerText.includes("Saved locally")');
+    const reloadedCode = await evaluate(`(async () => {
+      const board = await ${readBoard};
+      const scene = JSON.parse(board.pages.find((entry) => entry.id === board.activePageId).scene);
+      return { data: scene.elements.find((element) => element.customData?.itkCodeBlock)?.customData.itkCodeBlock,
+        image: scene.elements.some((element) => element.customData?.itkCodeBlockImage && scene.files[element.fileId]?.dataURL) };
+    })()`);
+    assert.equal(reloadedCode.data.code, updatedCode);
+    assert.equal(reloadedCode.data.language, "Python");
+    assert.equal(reloadedCode.image, true);
   } finally {
     socket?.close();
     chrome.kill("SIGTERM");

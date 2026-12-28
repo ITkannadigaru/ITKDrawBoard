@@ -31,7 +31,10 @@ Select the desired objects on the canvas, then in **Templates → My architectur
 enter a name and choose **Save selection as template**. Bound text and selected
 frame contents are included; select connectors too if you want to keep them.
 Alternatively, save the entire current page. Select a saved template and click or
-drag a copy onto any page. Starter and architecture templates
+drag a copy onto any page. Your saved diagrams also appear with previews under
+**Start a diagram**. To replace a saved template with an updated selection, choose
+it in **My architecture templates** and select **Update from selection**; existing
+copies on pages do not change. Starter and architecture templates
 can also be clicked or dragged onto the canvas. Templates include embedded images and are
 stored in the same local IndexedDB as the pages. They are not synced; deleting a
 template does not affect drawings already inserted.
@@ -55,6 +58,11 @@ retaining its connections. Use the arrow's
 properties to switch between elbow and curved styles.
 Select text to apply editable title, heading, body, or code styles from the
 text toolbar. These presets do not add rich-text formatting.
+Use **Code block** in the toolbar to paste or write code and choose its language.
+Select the block and choose **Edit code block** to change or copy the original
+text, including indentation. Blocks are stored with the page and can be copied
+into templates; code is displayed, never executed. The language is a label, not
+syntax highlighting.
 For example, search `load balancer`, `loadbalancer`, `ELB`, `ALB`, or `NLB`
 to find the corresponding AWS load-balancing icons.
 

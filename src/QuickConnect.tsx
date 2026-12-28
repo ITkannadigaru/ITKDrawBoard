@@ -5,6 +5,7 @@ import {
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { ICON_ANCHOR_FLAG } from "./iconCatalog";
+import { getCodeBlock } from "./codeBlock";
 import type { ExcalidrawAPI } from "./excalidrawTypes";
 import { anchorPoint, bindableTypes, freeDuplicatePosition, targetAt, targetSide, type QuickConnectionDraft, type Side } from "./quickConnection";
 
@@ -27,7 +28,7 @@ export default function QuickConnect({
   const commonGroup = selected.length <= 1 || selected[0].groupIds.some((id) =>
     selected.every((element) => element.groupIds.includes(id)));
   if (!commonGroup) return null;
-  const anchor = selected.find((element) => element.customData?.[ICON_ANCHOR_FLAG]);
+  const anchor = selected.find((element) => element.customData?.[ICON_ANCHOR_FLAG] || getCodeBlock(element));
   const nonText = selected.filter((element) => element.type !== "text");
   const source = anchor ?? (nonText.length === 1 ? nonText[0] : selected.length === 1 ? selected[0] : null);
   if (!source || source.locked || !source.width || !source.height || !bindableTypes.has(source.type) ||
