@@ -73,6 +73,20 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
       pending.set(id, resolve);
       socket.send(JSON.stringify({ id, method, params }));
     });
+    await command("Page.enable");
+    const reload = async () => {
+      const loaded = new Promise((resolve) => {
+        const listener = (event) => {
+          if (JSON.parse(event.data).method === "Page.loadEventFired") {
+            socket.removeEventListener("message", listener);
+            resolve();
+          }
+        };
+        socket.addEventListener("message", listener);
+      });
+      await command("Page.reload");
+      await loaded;
+    };
     const evaluate = async (expression) => {
       const result = await command("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
       if (result.error || result.result?.exceptionDetails) throw new Error(JSON.stringify(result.error ?? result.result.exceptionDetails));
@@ -126,7 +140,7 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
     assert.equal(await evaluate('document.querySelector("input[aria-label=Arrow]").checked'), true);
     await drag(530, 265, 750, 265);
     await waitFor(`(async () => { const board = await ${readBoard}; const page = board?.pages.find((page) => page.id === board.activePageId); return !!page?.scene && JSON.parse(page.scene).elements.some((e) => e.type === "arrow" && e.startBinding && e.endBinding); })()`);
-    await command("Page.reload");
+    await reload();
     await waitFor('!!document.querySelector("input[aria-label=Rectangle]") && document.body.innerText.includes("Saved locally")');
     const board = await evaluate(readBoard);
     const arrow = JSON.parse(board.pages[0].scene).elements.find((element) => element.type === "arrow");
@@ -324,7 +338,7 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
       const board = await ${readBoard};
       return JSON.parse(board.pages.find((entry) => entry.id === board.activePageId).scene).elements.find((element) => element.id === ${JSON.stringify(copy.id)})?.customData?.itkIconAnchor;
     })()`);
-    await command("Page.reload");
+    await reload();
     await waitFor('!!document.querySelector("input[aria-label=Rectangle]") && document.body.innerText.includes("Saved locally")');
     const reloaded = await evaluate(`(async () => {
       const board = await ${readBoard};

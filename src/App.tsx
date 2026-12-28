@@ -769,7 +769,11 @@ function IconLibrary({
   recent: string[];
   onInsert: (icon: IconEntry, position?: { clientX: number; clientY: number }) => void;
   onFavorite: (id: string) => void;
-  onAddTemplate: (icons: IconEntry[], template: "gitops" | "aws-kubernetes") => void;
+  onAddTemplate: (
+    icons: IconEntry[],
+    template: "gitops" | "aws-kubernetes",
+    position?: { clientX: number; clientY: number },
+  ) => void;
   savedTemplates: SavedTemplate[] | null;
   selectedTemplateId: string;
   onSelectTemplate: (id: string) => void;
