@@ -224,6 +224,7 @@ export function duplicateQuickConnection(api: ExcalidrawAPI, draft: QuickConnect
   }
   api.addFiles(duplicate.files);
   createQuickArrow(api, draft, undefined, { elements: duplicate.elements, targetId: target.id });
+  return target.id;
 }
 
 export function targetAt(elements: readonly ExcalidrawElement[], position: { x: number; y: number }, excludedIds: readonly string[], snapDistance = 0) {

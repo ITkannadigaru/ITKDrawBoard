@@ -368,14 +368,49 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
     })()`);
     assert.ok(iconCopy.target.customData.itkIconAnchor);
     assert.ok(iconCopy.image.fileId);
+    await waitFor('!!document.querySelector(\'[role="dialog"][aria-label="Choose connected icon"]\')');
+    await evaluate(`(() => {
+      const input = document.querySelector('input[aria-label="Search connected icons"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Kubernetes Deployment");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await waitFor('!!document.querySelector(\'button[aria-label="Choose Kubernetes Deployment"]\')');
+    await evaluate('document.querySelector(\'button[aria-label="Choose Kubernetes Deployment"]\').click()');
+    await waitFor('!document.querySelector(\'[role="dialog"][aria-label="Choose connected icon"]\')');
+    await waitFor(`(async () => {
+      const board = await ${readBoard};
+      const elements = JSON.parse(board.pages.find((entry) => entry.id === board.activePageId).scene).elements;
+      const anchor = elements.find((element) => element.id === ${JSON.stringify(iconCopy.target.id)});
+      return elements.some((element) => element.type === "image" && element.fileId !== ${JSON.stringify(iconCopy.image.fileId)} && element.groupIds.some((id) => anchor.groupIds.includes(id)));
+    })()`);
+    const changedCopy = await evaluate(`(async () => {
+      const board = await ${readBoard};
+      const elements = JSON.parse(board.pages.find((entry) => entry.id === board.activePageId).scene).elements;
+      return { arrow: elements.find((element) => element.id === ${JSON.stringify(iconCopy.arrow.id)}),
+        anchor: elements.find((element) => element.id === ${JSON.stringify(iconCopy.target.id)}) };
+    })()`);
+    assert.equal(changedCopy.arrow.endBinding.elementId, iconCopy.target.id);
+    assert.ok(changedCopy.anchor.boundElements.some((binding) => binding.id === iconCopy.arrow.id));
+    await waitFor('!!document.querySelector(\'button[aria-label="Drag right connection handle"]\')');
+    const doubleClickPoint = await evaluate(`(() => {
+      const left = document.querySelector('button[aria-label="Drag left connection handle"]').getBoundingClientRect();
+      const right = document.querySelector('button[aria-label="Drag right connection handle"]').getBoundingClientRect();
+      return { x: (left.x + left.width / 2 + right.x + right.width / 2) / 2, y: left.y + left.height / 2 };
+    })()`);
+    await click(doubleClickPoint.x, doubleClickPoint.y);
+    await command("Input.dispatchMouseEvent", { type: "mousePressed", ...doubleClickPoint, button: "left", clickCount: 2 });
+    await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...doubleClickPoint, button: "left", clickCount: 2 });
+    await waitFor('!!document.querySelector(\'[role="dialog"][aria-label="Choose connected icon"]\')');
+    await evaluate('[...document.querySelectorAll(".quick-icon-picker button")].find((button) => button.textContent === "Keep the same icon").click()');
+    await waitFor('!document.querySelector(".quick-icon-picker")');
 
     await waitFor('!!document.querySelector(".library-toolbar button")');
     assert.equal(await evaluate('!!document.querySelector(".teaching-studio__toggle")'), false);
-    await evaluate('[...document.querySelectorAll(".library-toolbar button")].find((button) => button.textContent === "Templates").click()');
+    await evaluate('document.querySelector(\'.library-toolbar button[aria-label="Templates"]\').click()');
     await waitFor('!!document.querySelector("#library-tab-templates")');
     await waitFor('!!document.querySelector("#library-templates")');
     assert.equal(await evaluate('!!document.querySelector("#library-icons")'), false);
-    await evaluate('[...document.querySelectorAll(".library-toolbar button")].find((button) => button.textContent === "Icons").click()');
+    await evaluate('document.querySelector(\'.library-toolbar button[aria-label="Icons"]\').click()');
     await waitFor('!!document.querySelector("#library-icons")');
     assert.equal(await evaluate('document.querySelector(".teaching-studio__header h1").textContent'), "Icons");
     assert.ok(await evaluate('document.querySelector(".teaching-studio__panel").getBoundingClientRect().left < window.innerWidth / 4'));
@@ -386,12 +421,13 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
     await waitFor('[...document.querySelectorAll(".teaching-studio__icon-result strong")].some((item) => item.textContent === "VPC")');
-    assert.equal(await evaluate('document.querySelector(".teaching-studio__icon-result strong").textContent'), "VPC");
+    const firstVpc = process.env.ITKDRAW_TEST_AWS === "1" ? "Amazon VPC - Virtual private cloud VPC" : "VPC";
+    await waitFor(`document.querySelector(".teaching-studio__icon-result strong")?.textContent === ${JSON.stringify(firstVpc)}`);
     await evaluate(`(() => {
       const card = [...document.querySelectorAll(".teaching-studio__icon-result")].find((button) => button.textContent.includes("VPC")).parentElement;
       card.querySelector(".teaching-studio__favorite").click();
     })()`);
-    assert.equal(await evaluate('document.querySelector(".teaching-studio__icon-result strong").textContent'), "VPC");
+    assert.equal(await evaluate('document.querySelector(".teaching-studio__icon-result strong").textContent'), firstVpc);
     await evaluate(`(() => {
       const input = document.querySelector('input[aria-label="Search icons"]');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "");
@@ -463,6 +499,50 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
     const beforeIcon = await evaluate(`(async () => (await ${currentElements}).length)()`);
     await dragButton('document.querySelector(".teaching-studio__icon-result")', 850, 580);
     await waitFor(`(async () => (await ${currentElements}).length > ${beforeIcon})()`);
+    await evaluate(`(() => {
+      const input = document.querySelector('input[aria-label="Search icons"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Kubernetes Pod");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await waitFor('!![...document.querySelectorAll(".teaching-studio__icon-result strong")].find((item) => item.textContent === "Kubernetes Pod")');
+    const oldIds = await evaluate(`(async () => (await ${currentElements}).map((element) => element.id))()`);
+    await dragButton('[...document.querySelectorAll(".teaching-studio__icon-result")].find((button) => button.querySelector("strong")?.textContent === "Kubernetes Pod")', 850, 450);
+    await waitFor(`(async () => (await ${currentElements}).some((element) => !${JSON.stringify(oldIds)}.includes(element.id) && element.type === "image" && element.customData?.itkIconAnchor))()`);
+    const directIcon = await evaluate(`(async () => (await ${currentElements}).find((element) => !${JSON.stringify(oldIds)}.includes(element.id) && element.type === "image" && element.customData?.itkIconAnchor))()`);
+    await evaluate('document.querySelector(".teaching-studio__close").click()');
+    await click(850, 450);
+    await command("Input.dispatchMouseEvent", { type: "mousePressed", x: 850, y: 450, button: "left", clickCount: 2 });
+    await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: 850, y: 450, button: "left", clickCount: 2 });
+    await waitFor('!!document.querySelector(\'input[aria-label="Search connected icons"]\')');
+    await evaluate(`(() => {
+      const input = document.querySelector('input[aria-label="Search connected icons"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Kubernetes Deployment");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await waitFor('!!document.querySelector(\'button[aria-label="Choose Kubernetes Deployment"]\')');
+    await evaluate('document.querySelector(\'button[aria-label="Choose Kubernetes Deployment"]\').click()');
+    await waitFor(`(async () => (await ${currentElements}).find((element) => element.id === ${JSON.stringify(directIcon.id)})?.fileId !== ${JSON.stringify(directIcon.fileId)})()`);
+    const changedDirect = await evaluate(`(async () => {
+      const elements = await ${currentElements};
+      const anchor = elements.find((element) => element.id === ${JSON.stringify(directIcon.id)});
+      return elements.filter((element) => element.groupIds.some((id) => anchor.groupIds.includes(id)) && element.type === "text").map((element) => element.text);
+    })()`);
+    assert.ok(changedDirect.some((label) => label.replace(/\s+/g, " ") === "Kubernetes Deployment"));
+    assert.ok(!changedDirect.some((label) => label.replace(/\s+/g, " ") === "Kubernetes Pod"));
+    await evaluate('document.querySelector(\'[data-testid="button-undo"]\').click()');
+    await waitFor(`(async () => (await ${currentElements}).find((element) => element.id === ${JSON.stringify(directIcon.id)})?.fileId === ${JSON.stringify(directIcon.fileId)})()`);
+    await evaluate('document.querySelector(\'[data-testid="button-redo"]\').click()');
+    await waitFor(`(async () => (await ${currentElements}).find((element) => element.id === ${JSON.stringify(directIcon.id)})?.fileId !== ${JSON.stringify(directIcon.fileId)})()`);
+    await command("Emulation.setTouchEmulationEnabled", { enabled: true });
+    for (let tap = 0; tap < 2; tap++) {
+      await command("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 850, y: 450 }] });
+      await command("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+    await waitFor('!!document.querySelector(\'input[aria-label="Search connected icons"]\')');
+    await evaluate('[...document.querySelectorAll(".quick-icon-picker button")].find((button) => button.textContent === "Keep the same icon").click()');
+    await command("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await evaluate('document.querySelector(\'.library-toolbar button[aria-label="Templates"]\').click()');
+    await waitFor('!!document.querySelector("#library-tab-templates")');
 
     await evaluate('document.querySelector("#library-tab-templates").click()');
     await dragButton('[...document.querySelectorAll("#library-templates button")].find((button) => button.textContent.trim() === "AI system")', 900, 590);
@@ -487,7 +567,7 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
     await evaluate('document.querySelector(".teaching-studio__close").click()');
     await click(400, 260);
     await waitFor('!!document.querySelector(\'button[aria-label="Drag right connection handle"]\')');
-    await evaluate('[...document.querySelectorAll(".library-toolbar button")].find((button) => button.textContent === "Templates").click()');
+    await evaluate('document.querySelector(\'.library-toolbar button[aria-label="Templates"]\').click()');
     await waitFor('!!document.querySelector(\'input[aria-label="Template name"]\')');
     await evaluate(`(() => {
       const input = document.querySelector('input[aria-label="Template name"]');
@@ -534,7 +614,7 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
     await waitFor(`(async () => (await ${currentElements}).length > ${beforeCard})()`);
 
     const firstCode = '  <h1>ನಮಸ್ಕಾರ</h1>\n\tprint("hello")\n';
-    await evaluate('[...document.querySelectorAll(".library-toolbar button")].find((button) => button.textContent === "Code block").click()');
+    await evaluate('document.querySelector(\'.library-toolbar button[aria-label="Code block"]\').click()');
     await waitFor('!!document.querySelector(\'[role="dialog"] textarea[aria-label="Code"]\')');
     await evaluate(`(() => {
       const language = document.querySelector('select[aria-label="Code language"]');
@@ -546,8 +626,14 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
       [...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent.trim() === "Add to canvas").click();
     })()`);
     await waitFor(`(async () => (await ${currentElements}).some((element) => element.customData?.itkCodeBlock?.code === ${JSON.stringify(firstCode)}))()`);
-    await waitFor('[...document.querySelectorAll(".library-toolbar button")].some((button) => button.textContent === "Edit code block")');
-    await evaluate('[...document.querySelectorAll(".library-toolbar button")].find((button) => button.textContent === "Edit code block").click()');
+    await waitFor('!!document.querySelector(\'.library-toolbar button[aria-label="Edit code block"]\')');
+    const toolbarButtons = await evaluate(`[...document.querySelectorAll(".library-toolbar button")].map((button) => {
+      const bounds = button.getBoundingClientRect();
+      return { label: button.getAttribute("aria-label"), title: button.getAttribute("title"), width: bounds.width, height: bounds.height };
+    })`);
+    assert.deepEqual(toolbarButtons.map(({ label }) => label), ["Icons", "Templates", "Code block", "Edit code block"]);
+    assert.ok(toolbarButtons.every((button) => button.title && button.width <= 40 && button.height <= 40), "Toolbar icons should stay compact and labeled");
+    await evaluate('document.querySelector(\'.library-toolbar button[aria-label="Edit code block"]\').click()');
     await waitFor('!!document.querySelector(\'[role="dialog"] textarea[aria-label="Code"]\')');
     assert.equal(await evaluate('document.querySelector(\'textarea[aria-label="Code"]\').value'), firstCode);
     assert.equal(await evaluate('document.querySelector(\'select[aria-label="Code language"]\').value'), "HTML");
@@ -566,17 +652,75 @@ test("board saves bound arrows and restores a backup alongside existing pages", 
       [...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent.trim() === "Save changes").click();
     })()`);
     await waitFor(`(async () => (await ${currentElements}).some((element) => element.customData?.itkCodeBlock?.language === "Python" && element.customData.itkCodeBlock.code === ${JSON.stringify(updatedCode)}))()`);
+    const updatedArtwork = await evaluate(`(async () => {
+      const board = await ${readBoard};
+      const scene = JSON.parse(board.pages.find((entry) => entry.id === board.activePageId).scene);
+      const image = scene.elements.find((element) => element.customData?.itkCodeBlockImage);
+      return await (await fetch(scene.files[image.fileId].dataURL)).text();
+    })()`);
+    assert.ok(updatedArtwork.includes("def greet()"), "Updated artwork should contain the edited code");
+    await waitFor('!!document.querySelector(\'button[aria-label="Resize code block right"]\')');
+    const artworkIsVisible = async () => {
+      const bounds = await evaluate(`(() => {
+        const left = document.querySelector('button[aria-label="Resize code block left"]').getBoundingClientRect();
+        const right = document.querySelector('button[aria-label="Resize code block right"]').getBoundingClientRect();
+        const top = document.querySelector('button[aria-label="Resize code block top"]').getBoundingClientRect();
+        const bottom = document.querySelector('button[aria-label="Resize code block bottom"]').getBoundingClientRect();
+        return { x: left.x + left.width / 2, y: top.y + top.height / 2, width: right.x - left.x, height: bottom.y - top.y };
+      })()`);
+      await sleep(500);
+      const screenshot = await command("Page.captureScreenshot");
+      return evaluate(`(async () => {
+        const image = new Image();
+        image.src = "data:image/png;base64,${screenshot.result.data}";
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width; canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0);
+        const b = ${JSON.stringify(bounds)};
+        const pixels = context.getImageData(Math.max(0, Math.floor(b.x)), Math.max(0, Math.floor(b.y)),
+          Math.min(Math.floor(b.width), canvas.width - Math.max(0, Math.floor(b.x))),
+          Math.min(Math.floor(b.height), canvas.height - Math.max(0, Math.floor(b.y)))).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 170 && pixels[i] > pixels[i + 1] * 1.4 && pixels[i] > pixels[i + 2] * 1.2) count++;
+        return count > 5;
+      })()`);
+    };
+    assert.ok(await artworkIsVisible(), "Edited code block artwork should be visible immediately");
+    const handleBounds = await evaluate(`(() => {
+      const bounds = document.querySelector('button[aria-label="Resize code block right"]').getBoundingClientRect();
+      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    })()`);
+    const beforeResize = await evaluate(`(async () => (await ${currentElements}).find((element) => element.customData?.itkCodeBlock))()`);
+    await drag(handleBounds.x, handleBounds.y, handleBounds.x + 80, handleBounds.y);
+    await waitFor(`(async () => (await ${currentElements}).find((element) => element.id === ${JSON.stringify(beforeResize.id)})?.width > ${beforeResize.width + 10})()`);
+    const afterResize = await evaluate(`(async () => (await ${currentElements}).find((element) => element.id === ${JSON.stringify(beforeResize.id)}))()`);
+    assert.equal(afterResize.height, beforeResize.height, "Side resize should not change height");
+    const bottomBounds = await evaluate(`(() => {
+      const bounds = document.querySelector('button[aria-label="Resize code block bottom"]').getBoundingClientRect();
+      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    })()`);
+    await drag(bottomBounds.x, bottomBounds.y, bottomBounds.x, bottomBounds.y + 60);
+    await waitFor(`(async () => (await ${currentElements}).find((element) => element.id === ${JSON.stringify(beforeResize.id)})?.height > ${beforeResize.height + 10})()`);
+    const resized = await evaluate(`(async () => (await ${currentElements}).find((element) => element.id === ${JSON.stringify(beforeResize.id)}))()`);
+    assert.equal(resized.width, afterResize.width, "Bottom resize should not change width");
+    assert.ok(await artworkIsVisible(), "Resized code block artwork should be visible");
     await reload();
     await waitFor('!!document.querySelector("input[aria-label=Rectangle]") && document.body.innerText.includes("Saved locally")');
     const reloadedCode = await evaluate(`(async () => {
       const board = await ${readBoard};
       const scene = JSON.parse(board.pages.find((entry) => entry.id === board.activePageId).scene);
       return { data: scene.elements.find((element) => element.customData?.itkCodeBlock)?.customData.itkCodeBlock,
+        width: scene.elements.find((element) => element.customData?.itkCodeBlock)?.width,
+        height: scene.elements.find((element) => element.customData?.itkCodeBlock)?.height,
         image: scene.elements.some((element) => element.customData?.itkCodeBlockImage && scene.files[element.fileId]?.dataURL) };
     })()`);
     assert.equal(reloadedCode.data.code, updatedCode);
     assert.equal(reloadedCode.data.language, "Python");
     assert.equal(reloadedCode.image, true);
+    assert.equal(reloadedCode.width, resized.width);
+    assert.equal(reloadedCode.height, resized.height);
   } finally {
     socket?.close();
     chrome.kill("SIGTERM");

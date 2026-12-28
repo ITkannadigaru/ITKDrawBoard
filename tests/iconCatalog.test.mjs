@@ -7,6 +7,7 @@ let server;
 let getIconCatalogMetadata;
 let matchesIconSearch;
 let iconNameSearchRank;
+let iconSearchRank;
 let kubernetesIcons;
 let findKubernetesIcon;
 let loadLocalAwsIcons;
@@ -24,7 +25,7 @@ before(async () => {
     server: { middlewareMode: true },
     appType: "custom",
   });
-  ({ getIconCatalogMetadata, matchesIconSearch, iconNameSearchRank } =
+  ({ getIconCatalogMetadata, matchesIconSearch, iconNameSearchRank, iconSearchRank } =
     await server.ssrLoadModule("/src/iconCatalog.ts"));
   ({ kubernetesIcons, findKubernetesIcon } =
     await server.ssrLoadModule("/src/kubernetesIcons.ts"));
@@ -71,6 +72,41 @@ test("search ignores spacing and punctuation without matching unrelated names", 
   assert.ok(iconNameSearchRank("vpc", "Amazon VPC gateway") < iconNameSearchRank("vpc", "Amazon Simple Queue Service"));
   assert.ok(iconNameSearchRank("python", "Python (original)") < iconNameSearchRank("python", "IPython (original)"));
   assert.ok(iconNameSearchRank("python", "IPython (original)") < iconNameSearchRank("python", "Tool with matching tag"));
+});
+
+test("search ranks primary icons and aliases before related resources", () => {
+  const icons = [
+    { name: "VPC", keywords: [] },
+    { name: "Amazon Simple Storage Service - VPC Access Points", keywords: [] },
+    { name: "Amazon VPC - Carrier Gateway", keywords: [] },
+    { name: "Amazon VPC - Virtual private cloud VPC", keywords: [] },
+    { name: "Virtual private cloud VPC", keywords: [] },
+    { name: "Amazon EC2 - Instance", keywords: [] },
+    { name: "Amazon EC2", keywords: [] },
+    { name: "Amazon Simple Storage Service - S3 Object Lambda", keywords: [] },
+    { name: "AWS Lambda", keywords: [] },
+    { name: "Amazon Simple Storage Service", keywords: ["S3", "Amazon S3"] },
+    { name: "Kubernetes Deployment", keywords: ["pod"] },
+    { name: "Kubernetes Pod", keywords: ["pod"] },
+  ];
+  for (const query of ["vpc", "virtual private cloud"]) {
+    const results = icons
+      .filter((icon) => matchesIconSearch(query, [icon.name, ...icon.keywords]))
+      .sort((a, b) => iconSearchRank(query, a) - iconSearchRank(query, b));
+    assert.equal(results[0].name, "Amazon VPC - Virtual private cloud VPC");
+  }
+  for (const [query, expected] of [
+    ["ec2", "Amazon EC2"], ["lambda", "AWS Lambda"],
+    ["s3", "Amazon Simple Storage Service"], ["pod", "Kubernetes Pod"],
+    ["ec2 amazon", "Amazon EC2"],
+  ]) {
+    const results = icons.filter((icon) => matchesIconSearch(query, [icon.name, ...icon.keywords]))
+      .sort((a, b) => iconSearchRank(query, a) - iconSearchRank(query, b));
+    assert.equal(results[0]?.name, expected, query);
+  }
+  assert.equal(matchesIconSearch("aws ec2", ["Amazon EC2", "AWS"]), true);
+  assert.equal(matchesIconSearch("aws ec2", ["Amazon EC2", "Cloud"]), false);
+  assert.equal(iconSearchRank("", icons[0]), 0);
 });
 
 test("official Kubernetes icons replace legacy names and retain useful search aliases", () => {
