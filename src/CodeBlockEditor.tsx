@@ -70,7 +70,9 @@ export default function CodeBlockEditor({
     setMessage(null);
     try {
       const data: CodeBlockData = { version: 1, language, code };
-      const { svg, width, height } = renderCodeBlock(data);
+      const { svg, width, height } = renderCodeBlock(data, selectedBlock
+        ? { width: selectedBlock.width, height: selectedBlock.height }
+        : undefined);
       const dataURL = await getDataURL(new Blob([svg], { type: "image/svg+xml" }));
       const elements = api.getSceneElements();
       const fileId = crypto.randomUUID() as FileId;
@@ -84,7 +86,6 @@ export default function CodeBlockEditor({
         if (!anchor || !getCodeBlock(anchor) || images.length !== 1 || image.type !== "image") {
           throw new Error("The code block is no longer available as a group.");
         }
-        api.addFiles([{ id: fileId, dataURL, mimeType: "image/svg+xml", created: Date.now() }]);
         api.updateScene({
           elements: elements.map((element) => {
             if (element.id === anchor.id) return newElementWith(element, {
@@ -95,6 +96,7 @@ export default function CodeBlockEditor({
           }),
           captureUpdate: CaptureUpdateAction.IMMEDIATELY,
         });
+        api.addFiles([{ id: fileId, dataURL, mimeType: "image/svg+xml", created: Date.now() }]);
       } else {
         const state = api.getAppState();
         const groupId = crypto.randomUUID();
@@ -112,12 +114,12 @@ export default function CodeBlockEditor({
           },
         ]);
         if (created.length !== 2) throw new Error("Could not create the code block.");
-        api.addFiles([{ id: fileId, dataURL, mimeType: "image/svg+xml", created: Date.now() }]);
         api.updateScene({
           elements: [...elements, ...created],
           appState: { selectedElementIds: Object.fromEntries(created.map((element) => [element.id, true])) },
           captureUpdate: CaptureUpdateAction.IMMEDIATELY,
         });
+        api.addFiles([{ id: fileId, dataURL, mimeType: "image/svg+xml", created: Date.now() }]);
       }
       onClose();
     } catch (error) {

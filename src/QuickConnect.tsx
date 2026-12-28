@@ -20,7 +20,7 @@ export default function QuickConnect({
   api: ExcalidrawAPI;
   elements: readonly ExcalidrawElement[];
   selectedIds: readonly string[];
-  onDrop: (connection: QuickConnectionDraft, targetId?: string) => void;
+  onDrop: (connection: QuickConnectionDraft, targetId?: string, via?: "click" | "drag") => void;
 }) {
   const drag = useRef<{ pointerId: number; start: { x: number; y: number }; side: Side } | null>(null);
   const [preview, setPreview] = useState<{ start: { x: number; y: number }; end: { x: number; y: number }; side: Side; snapped: boolean } | null>(null);
@@ -43,7 +43,7 @@ export default function QuickConnect({
   };
   const duplicate = (side: Side) => {
     try {
-      onDrop({ sourceId: source.id, side, position: freeDuplicatePosition(api.getSceneElements(), source, side), arrowType: "elbow" });
+      onDrop({ sourceId: source.id, side, position: freeDuplicatePosition(api.getSceneElements(), source, side), arrowType: "elbow" }, undefined, "click");
     } catch (error) {
       api.setToast({ message: error instanceof Error ? error.message : String(error) });
     }
@@ -78,7 +78,7 @@ export default function QuickConnect({
     }
     const position = viewportCoordsToSceneCoords(event, api.getAppState());
     const target = targetAt(api.getSceneElements(), position, selectedIds, 24 / api.getAppState().zoom.value);
-    onDrop({ sourceId: source.id, side: active.side, position, arrowType: "elbow" }, target?.id);
+    onDrop({ sourceId: source.id, side: active.side, position, arrowType: "elbow" }, target?.id, "drag");
   };
 
   return (

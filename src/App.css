@@ -535,12 +535,29 @@
 }
 
 .library-toolbar button {
-  padding: 8px;
+  box-sizing: border-box;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  place-items: center;
+  padding: 7px;
   border: 0;
   border-radius: 6px;
   color: #f1f5f9;
   background: transparent;
   cursor: pointer;
+}
+
+.library-toolbar button svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.library-toolbar button:focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: -2px;
 }
 
 .library-toolbar button:hover,
@@ -651,6 +668,91 @@
 .code-editor button:disabled {
   cursor: wait;
   opacity: 0.6;
+}
+
+.code-block-resize__handle {
+  position: fixed;
+  z-index: 16;
+  width: 10px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid #7565d7;
+  border-radius: 4px;
+  background: #fff;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.code-block-resize__handle:focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 3px;
+}
+
+.quick-icon-picker {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  width: 276px;
+  max-height: min(360px, calc(100vh - 16px));
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #485271;
+  border-radius: 12px;
+  color: #e2e8f0;
+  background: #171d2b;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 45%);
+}
+
+.quick-icon-picker input,
+.quick-icon-picker > button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid #485271;
+  border-radius: 6px;
+  color: inherit;
+  background: #252e40;
+}
+
+.quick-icon-picker input:focus-visible,
+.quick-icon-picker button:focus-visible {
+  outline: 2px solid #a5b4fc;
+}
+
+.quick-icon-picker__results {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  overflow: auto;
+}
+
+.quick-icon-picker__results button {
+  display: grid;
+  height: 48px;
+  place-items: center;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: #252e40;
+  cursor: pointer;
+}
+
+.quick-icon-picker__results button:hover {
+  background: #403d6e;
+}
+
+.quick-icon-picker__results img {
+  max-width: 100%;
+  max-height: 36px;
+}
+
+.quick-icon-picker p {
+  margin: 0;
+  font-size: 13px;
 }
 
 .quick-connect__handle {

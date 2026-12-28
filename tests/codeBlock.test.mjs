@@ -35,3 +35,15 @@ test("invalid or unsupported code block metadata is rejected", () => {
   assert.equal(getCodeBlock({ customData: { itkCodeBlock: { version: 1, language: "Unknown", code: "" } } }), null);
   assert.equal(getCodeBlock({}), null);
 });
+
+test("resized artwork fits long code within the chosen dimensions", () => {
+  const { svg, width, height } = renderCodeBlock(
+    { version: 1, language: "Python", code: "x".repeat(200) + "\nsecond line" },
+    { width: 500, height: 100 },
+  );
+  assert.equal(width, 500);
+  assert.equal(height, 100);
+  const scale = Number(svg.match(/transform="scale\(([^)]+)\)"/)[1]);
+  assert.ok(scale > 0 && scale < 1);
+  assert.ok(svg.includes("second line"));
+});

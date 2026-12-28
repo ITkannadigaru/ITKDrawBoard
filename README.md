@@ -21,11 +21,12 @@ For GitHub Pages, set **Settings → Pages → Build and deployment → Source**
 publishing the repository root directly serves unbuilt source and will not work.
 
 Use **Icons** and **Templates** beside the drawing toolbar to open the left-side
-library.
+library. Hover over the compact toolbar icons to see their names.
 Select **Icons** to browse the bundled collections, search or
 filter them, and click an icon or drag it onto the current page. Use **Show
 more icons** to browse beyond the first results. Search understands common
-aliases and ranks exact names before related results. Star an entry for **Favorites**; **Recently used** tracks insertions.
+aliases and ranks exact names and close matches ahead of related results. Star an entry for **Favorites**; **Recently used** tracks insertions.
+Searching for VPC puts the primary AWS virtual private cloud icon first.
 Both lists are stored locally in the browser or desktop WebView.
 Select the desired objects on the canvas, then in **Templates → My architecture templates**
 enter a name and choose **Save selection as template**. Bound text and selected
@@ -40,6 +41,9 @@ stored in the same local IndexedDB as the pages. They are not synced; deleting a
 template does not affect drawings already inserted.
 Newly inserted icons include an editable name beneath the artwork, grouped
 with it so they move together. Editable icon names use Cascadia Code by default.
+Drag an icon's connection handle to empty canvas to choose the next icon from
+the nearby searchable picker, or keep the same icon. Double-click an icon to
+replace it while keeping its connected arrows.
 New pages start with a black canvas and white stroke; existing pages retain
 their saved settings. Icons that already contain their name do not
 receive a duplicate label. Existing drawings are not changed.
@@ -62,7 +66,8 @@ Use **Code block** in the toolbar to paste or write code and choose its language
 Select the block and choose **Edit code block** to change or copy the original
 text, including indentation. Blocks are stored with the page and can be copied
 into templates; code is displayed, never executed. The language is a label, not
-syntax highlighting.
+syntax highlighting. Drag a side handle to resize the block independently; for
+blocks connected to arrows, use the corner handles to keep the connections intact.
 For example, search `load balancer`, `loadbalancer`, `ELB`, `ALB`, or `NLB`
 to find the corresponding AWS load-balancing icons.
 

@@ -14,6 +14,7 @@ import {
   MainMenu,
   newElementWith,
   restore,
+  sceneCoordsToViewportCoords,
   serializeAsJSON,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
@@ -23,7 +24,7 @@ import "@excalidraw/excalidraw/index.css";
 import "./App.css";
 import {
   getIconCatalogMetadata,
-  iconNameSearchRank,
+  iconSearchRank,
   ICON_ANCHOR_FLAG,
   matchesIconSearch,
 } from "./iconCatalog";
@@ -36,7 +37,7 @@ import ExtraColorRows from "./ExtraColorRows";
 import CurveEditOption from "./CurveEditOption";
 import ConnectOption from "./ConnectOption";
 import QuickConnect from "./QuickConnect";
-import { createQuickArrow, duplicateQuickConnection, QUICK_PLACEHOLDER_FLAG } from "./quickConnection";
+import { createQuickArrow, duplicateQuickConnection, QUICK_PLACEHOLDER_FLAG, targetAt } from "./quickConnection";
 import ArrowheadGrid from "./ArrowheadGrid";
 import { defaultArrowheads, resetArrowheadsOnToolChange } from "./arrowDefaults";
 import {
@@ -61,6 +62,7 @@ import { exportCurrentJpeg, printAllPages } from "./exportBoard";
 import { createBackup, mergeBackup, parseBackup } from "./boardBackup";
 import PageManager from "./PageManager";
 import CodeBlockEditor from "./CodeBlockEditor";
+import CodeBlockResize from "./CodeBlockResize";
 import { getCodeBlock } from "./codeBlock";
 import TemplatePreview from "./TemplatePreview";
 
@@ -80,6 +82,20 @@ type IconEntry = {
   variant?: string;
   name: string;
 };
+
+function iconAnchor(
+  elements: readonly ExcalidrawElement[],
+  element: ExcalidrawElement | undefined,
+  icons: readonly IconEntry[],
+) {
+  if (!element || element.isDeleted || element.locked || getCodeBlock(element)) return null;
+  if (element.customData?.[ICON_ANCHOR_FLAG] && (element.type === "rectangle" || element.type === "image")) return element;
+  if (element.type !== "image" || !element.groupIds.length) return null;
+  const group = element.groupIds[0];
+  const members = elements.filter((item) => !item.isDeleted && item.groupIds.includes(group));
+  const images = members.filter((item) => item.type === "image");
+  return images.length === 1 && icons.some((icon) => hasIconNameLabel(icon.name, members)) ? element : null;
+}
 
 type IconPreferences = { favorites: string[]; recent: string[] };
 type LibraryTab = "icons" | "templates";
@@ -408,6 +424,7 @@ async function insertIcon(
     appState,
   );
   let inserted: ExcalidrawElement[];
+  let insertedLabel: ExcalidrawElement | null = null;
   if (icon.textOnly) {
     inserted = convertToExcalidrawElements([{
       type: "text",
@@ -588,12 +605,78 @@ async function insertIcon(
       strokeColor: (colorLuminance(appState.viewBackgroundColor) ?? 0) < 0.18 ? "#f1f5f9" : "#1e293b",
     }]);
     const groupId = crypto.randomUUID();
+    insertedLabel = label;
     inserted = [
       ...inserted.map((element) => ({ ...element, groupIds: [...element.groupIds, groupId] })),
       { ...label, x: (minX + maxX - label.width) / 2, groupIds: [groupId] },
     ];
   }
+  if (!replacementId) {
+    inserted = inserted.map((element) => element.type === "image"
+      ? { ...element, customData: { ...element.customData, [ICON_ANCHOR_FLAG]: true } }
+      : element);
+  }
   if (replacementId) {
+    const target = api.getSceneElements().find((element) => element.id === replacementId && !element.isDeleted);
+    if (target && (target.type === "image" || target.customData?.[ICON_ANCHOR_FLAG])) {
+      if (target.locked || !target.groupIds.length || (target.type !== "image" && target.type !== "rectangle")) {
+        throw new Error("The icon is no longer available for replacement.");
+      }
+      const artwork = insertedLabel ? inserted.filter((element) => element.id !== insertedLabel!.id) : inserted;
+      const svg = await exportToSvg({
+        elements: artwork,
+        files: api.getFiles(),
+        appState: { exportBackground: false },
+        exportPadding: 0,
+        reuseImages: true,
+      });
+      svg.setAttribute("width", String(target.width));
+      svg.setAttribute("height", String(target.height));
+      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      const dataURL = await getDataURL(new Blob([svg.outerHTML], { type: "image/svg+xml" }));
+      if (!isCurrentPage()) throw new Error("The page changed before the icon could be replaced.");
+      const current = api.getSceneElements();
+      const latest = current.find((element) => element.id === target.id);
+      if (!latest || latest.version !== target.version) throw new Error("The icon changed before it could be replaced.");
+      const group = target.groupIds[0];
+      const removed = current.filter((element) => element.id !== target.id && element.groupIds.includes(group) &&
+        !(element.type === "text" && element.containerId === target.id));
+      if (removed.some((element) => element.boundElements?.some((binding) => binding.type === "arrow"))) {
+        throw new Error("An icon component has its own connected arrow and cannot be replaced.");
+      }
+      const removedIds = new Set(removed.map((element) => element.id));
+      const fileId = crypto.randomUUID() as FileId;
+      const anchor = target.type === "image"
+        ? newElementWith(target, { fileId, customData: { ...target.customData, [ICON_ANCHOR_FLAG]: true } })
+        : newElementWith(target, { customData: { ...target.customData, [ICON_ANCHOR_FLAG]: true } });
+      let visual: ExcalidrawElement | null = null;
+      if (target.type === "rectangle") {
+        [visual] = convertToExcalidrawElements([{
+          type: "image", x: target.x, y: target.y, width: target.width, height: target.height,
+          angle: target.angle, fileId, status: "saved", groupIds: target.groupIds,
+        }]);
+      }
+      let label: ExcalidrawElement | null = null;
+      if (insertedLabel?.type === "text") {
+        const scale = target.width / 120;
+        const width = insertedLabel.width * scale;
+        const height = insertedLabel.height * scale;
+        const offset = target.height / 2 + 8 * scale + height / 2;
+        label = newElementWith(insertedLabel, {
+          x: target.x + target.width / 2 - Math.sin(target.angle) * offset - width / 2,
+          y: target.y + target.height / 2 + Math.cos(target.angle) * offset - height / 2,
+          width, height, fontSize: insertedLabel.fontSize * scale, angle: target.angle, groupIds: target.groupIds,
+        });
+      }
+      const added = [anchor, ...(visual ? [visual] : []), ...(label ? [label] : [])];
+      api.updateScene({
+        elements: current.flatMap((element) => element.id === target.id ? added : removedIds.has(element.id) ? [] : [element]),
+        appState: { selectedElementIds: Object.fromEntries(added.map((element) => [element.id, true])) },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+      api.addFiles([{ id: fileId, dataURL, mimeType: "image/svg+xml", created: Date.now() }]);
+      return;
+    }
     const svg = await exportToSvg({
       elements: inserted,
       files: api.getFiles(),
@@ -738,6 +821,98 @@ function addTeachingPrompt(api: ExcalidrawAPI, title: string, color: string, dro
   if (!dropPosition) api.scrollToContent(elements, { fitToContent: false, duration: 250 });
 }
 
+function QuickIconPicker({ api, icons, position, onChoose, onClose }: {
+  api: ExcalidrawAPI;
+  icons: IconEntry[];
+  position: { x: number; y: number };
+  onChoose: (icon: IconEntry) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(24);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const rootRef = useRef<HTMLDivElement>(null);
+  const results = useMemo(() => {
+    const matches = icons.filter((icon) => matchesIconSearch(query, [
+      icon.name, icon.category, icon.collection, icon.description, ...icon.keywords,
+    ]));
+    if (!query.trim()) return matches;
+    return matches.map((icon) => ({ icon, rank: iconSearchRank(query, icon) }))
+      .sort((a, b) => a.rank - b.rank).map(({ icon }) => icon);
+  }, [icons, query]);
+  const visible = useMemo(() => results.slice(0, limit), [results, limit]);
+  useEffect(() => {
+    rootRef.current?.querySelector("input")?.focus();
+    const outside = (event: globalThis.PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) onClose();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [onClose]);
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(visible.filter((icon) => icon.item && !icon.svg && !icon.svgUrl && !icon.imageUrl).map(async (icon) => {
+      const svg = await exportToSvg({
+        elements: icon.item!.elements, files: api.getFiles(), appState: { exportBackground: false }, exportPadding: 8, reuseImages: true,
+      });
+      return [icon.id, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.outerHTML)}`] as const;
+    })).then((items) => {
+      if (!cancelled) setPreviews(Object.fromEntries(items));
+    }).catch((failure: unknown) => {
+      if (!cancelled) setError(`Could not render icon previews: ${failure instanceof Error ? failure.message : String(failure)}`);
+    });
+    return () => { cancelled = true; };
+  }, [api, visible]);
+  return <div
+    aria-label="Choose connected icon"
+    className="quick-icon-picker"
+    onKeyDown={(event) => {
+      event.stopPropagation();
+      if (event.key === "Escape" && !busy) onClose();
+    }}
+    ref={rootRef}
+    role="dialog"
+    style={{ left: Math.max(8, Math.min(position.x + 12, window.innerWidth - 288)), top: Math.max(8, Math.min(position.y + 12, window.innerHeight - 380)) }}
+  >
+    <button className="quick-icon-picker__same" disabled={busy} onClick={onClose} type="button">Keep the same icon</button>
+    <input
+      aria-label="Search connected icons"
+      autoCapitalize="none"
+      autoComplete="off"
+      onChange={(event) => { setQuery(event.target.value); setLimit(24); }}
+      placeholder="Search icons"
+      spellCheck={false}
+      value={query}
+    />
+    <div className="quick-icon-picker__results">
+      {visible.map((icon) => <button
+        aria-label={`Choose ${icon.name}`}
+        disabled={busy}
+        key={icon.id}
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          void onChoose(icon).then(onClose).catch((failure: unknown) => {
+            setError(failure instanceof Error ? failure.message : String(failure));
+            setBusy(false);
+          });
+        }}
+        title={icon.name}
+        type="button"
+      >
+        {icon.svg || icon.svgUrl || icon.imageUrl || previews[icon.id]
+          ? <img alt="" src={icon.imageUrl ?? (icon.svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.darkSvg ?? icon.svg)}` : icon.svgUrl ?? previews[icon.id])} />
+          : <span>{icon.textOnly ? "Aa" : "◈"}</span>}
+      </button>)}
+      {!visible.length && <p>No icons found.</p>}
+    </div>
+    {results.length > limit && <button disabled={busy} onClick={() => setLimit((value) => value + 24)} type="button">Show more</button>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
 function IconLibrary({
   api,
   icons,
@@ -812,7 +987,7 @@ function IconLibrary({
     [icons],
   );
   const matchingIcons = useMemo(() => {
-    return icons
+    const matches = icons
       .filter(
         (icon) =>
           (category === "All categories" || icon.category === category) &&
@@ -823,8 +998,11 @@ function IconLibrary({
             icon.description,
             ...icon.keywords,
           ]),
-      )
-      .sort((a, b) => iconNameSearchRank(query, a.name) - iconNameSearchRank(query, b.name));
+      );
+    if (!query.trim()) return matches;
+    return matches.map((icon) => ({ icon, rank: iconSearchRank(query, icon) }))
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ icon }) => icon);
   }, [category, icons, query]);
   const favoriteIcons = useMemo(
     () => query.trim() ? [] : favorites.flatMap((id) => matchingIcons.find((icon) => icon.id === id) ?? []),
@@ -1280,16 +1458,38 @@ function LibraryToolbar({
     <>
     {(["icons", "templates"] as const).map((tab) => (
       <button
+        aria-label={tab === "icons" ? "Icons" : "Templates"}
         aria-expanded={isOpen && activeTab === tab}
         key={tab}
         onClick={() => onOpen(tab)}
+        title={tab === "icons" ? "Icons" : "Templates"}
         type="button"
       >
-        {tab === "icons" ? "Icons" : "Templates"}
+        {tab === "icons" ? (
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <circle cx="17.5" cy="6.5" r="3.5" />
+            <path d="M6.5 14 3 21h7l-3.5-7ZM14 17.5h7M17.5 14v7" />
+          </svg>
+        ) : (
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M3 9h18M10 9v12" />
+          </svg>
+        )}
       </button>
     ))}
-    <button onClick={onNewCode} type="button">Code block</button>
-    {hasSelectedCode && <button onClick={onEditCode} type="button">Edit code block</button>}
+    <button aria-label="Code block" onClick={onNewCode} title="Add code block" type="button">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2.5" y="4" width="19" height="16" rx="2" />
+        <path d="m9 9-3 3 3 3M15 9l3 3-3 3M13 8l-2 8" />
+      </svg>
+    </button>
+    {hasSelectedCode && <button aria-label="Edit code block" onClick={onEditCode} title="Edit code block" type="button">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m8 7-4 4 4 4M13 7l3 3M13 15l-1 4 4-1 5-5-3-3-5 5ZM17.5 10.5l3 3" />
+      </svg>
+    </button>}
     </>,
     slot,
   );
@@ -1426,6 +1626,7 @@ export default function App() {
   const [penActive, setPenActive] = useState(false);
   const [currentStrokeWidth, setCurrentStrokeWidth] = useState(1);
   const appShellRef = useRef<HTMLDivElement>(null);
+  const lastIconTap = useRef<{ time: number; x: number; y: number } | null>(null);
   const [isPresenting, setIsPresenting] = useState(false);
   const [highlightedElementId, setHighlightedElementId] = useState<string | null>(
     null,
@@ -1442,6 +1643,8 @@ export default function App() {
   const [iconQuery, setIconQuery] = useState("");
   const [iconCategory, setIconCategory] = useState("All categories");
   const [replacementId, setReplacementId] = useState<string | null>(null);
+  const [quickIconPicker, setQuickIconPicker] = useState<{ id: string; pageId: string; position: { x: number; y: number } } | null>(null);
+  const closeQuickIconPicker = useCallback(() => setQuickIconPicker(null), []);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
@@ -1936,6 +2139,7 @@ export default function App() {
     savePendingScene();
     const current = boardRef.current;
     if (!current || pageId === current.activePageId) return;
+    setQuickIconPicker(null);
     setApi(null);
     setElements([]);
     setSelectedIds([]);
@@ -1951,6 +2155,7 @@ export default function App() {
     const id = crypto.randomUUID();
     let number = current.pages.length + 1;
     while (current.pages.some((page) => page.name === `Page ${number}`)) number++;
+    setQuickIconPicker(null);
     setReplacementId(null);
     setApi(null);
     setElements([]);
@@ -1983,6 +2188,7 @@ export default function App() {
     savePendingScene();
     const latest = boardRef.current!;
     const pages = latest.pages.filter(({ id }) => id !== latest.activePageId);
+    setQuickIconPicker(null);
     setReplacementId(null);
     setApi(null);
     setElements([]);
@@ -2001,6 +2207,7 @@ export default function App() {
     const index = current.pages.findIndex((item) => item.id === pageId);
     const pages = [...current.pages];
     pages.splice(index + 1, 0, { ...page, id, name: `${page.name} copy` });
+    setQuickIconPicker(null);
     setReplacementId(null);
     setApi(null);
     setElements([]);
@@ -2258,6 +2465,23 @@ export default function App() {
     if (activePageId) handleCanvasChange(activePageId, nextElements, appState, files);
   }, [activePageId, handleCanvasChange]);
 
+  const openIconPickerAt = (clientX: number, clientY: number) => {
+    if (!api || isPresenting || !activePageId) return false;
+    const point = viewportCoordsToSceneCoords({ clientX, clientY }, api.getAppState());
+    const scene = api.getSceneElements();
+    const hit = targetAt(scene, point, []);
+    const anchor = iconAnchor(scene, hit?.type === "text" && hit.containerId
+      ? scene.find((element) => element.id === hit.containerId)
+      : hit, icons);
+    if (!anchor) return false;
+    const dx = point.x - anchor.x - anchor.width / 2;
+    const dy = point.y - anchor.y - anchor.height / 2;
+    if (Math.abs(dx * Math.cos(anchor.angle) + dy * Math.sin(anchor.angle)) > anchor.width / 2 ||
+        Math.abs(-dx * Math.sin(anchor.angle) + dy * Math.cos(anchor.angle)) > anchor.height / 2) return false;
+    setQuickIconPicker({ id: anchor.id, pageId: activePageId, position: { x: clientX, y: clientY } });
+    return true;
+  };
+
   return (
     <>
     <div
@@ -2266,6 +2490,30 @@ export default function App() {
       className={`app-shell${isPresenting ? " is-presenting" : ""}${activeGridStyle === "dots" ? " has-dot-grid" : ""}${openPanel === "icons" ? " has-open-icon-panel" : ""}`}
       onDragOverCapture={handleIconDragOver}
       onDropCapture={handleIconDrop}
+      onDoubleClickCapture={(event) => {
+        if (event.target instanceof Element && event.target.matches("canvas.excalidraw__canvas.interactive") &&
+            openIconPickerAt(event.clientX, event.clientY)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onTouchEndCapture={(event) => {
+        if (!(event.target instanceof Element) || !event.target.matches("canvas.excalidraw__canvas.interactive") ||
+            event.changedTouches.length !== 1 || event.touches.length) {
+          lastIconTap.current = null;
+          return;
+        }
+        const touch = event.changedTouches[0];
+        const previous = lastIconTap.current;
+        const now = Date.now();
+        lastIconTap.current = { time: now, x: touch.clientX, y: touch.clientY };
+        if (previous && now - previous.time < 350 && Math.hypot(previous.x - touch.clientX, previous.y - touch.clientY) < 24 &&
+            openIconPickerAt(touch.clientX, touch.clientY)) {
+          lastIconTap.current = null;
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
       style={gridStyle}
     >
       {activePage && (
@@ -2363,16 +2611,37 @@ export default function App() {
             setLibraryTab("icons");
             setOpenPanel("icons");
           }} />
-          {!isPresenting && <QuickConnect api={api} elements={elements} selectedIds={selectedIds} onDrop={(draft, targetId) => {
+          {!isPresenting && <QuickConnect api={api} elements={elements} selectedIds={selectedIds} onDrop={(draft, targetId, via) => {
             try {
               if (targetId) createQuickArrow(api, draft, targetId);
-              else duplicateQuickConnection(api, draft);
+              else {
+                const scene = api.getSceneElements();
+                const source = iconAnchor(scene, scene.find((element) => element.id === draft.sourceId), icons);
+                const newId = duplicateQuickConnection(api, draft);
+                if (source && via === "drag" && activePageId) {
+                  const position = sceneCoordsToViewportCoords({ sceneX: draft.position.x, sceneY: draft.position.y }, api.getAppState());
+                  setQuickIconPicker({ id: newId, pageId: activePageId, position });
+                }
+              }
               setLibraryError(null);
               setReplacementId(null);
             } catch (error) {
               setLibraryError(`Could not create the connector: ${error instanceof Error ? error.message : String(error)}`);
             }
           }} />}
+          {!isPresenting && quickIconPicker && quickIconPicker.pageId === activePageId && <QuickIconPicker
+            api={api}
+            icons={icons}
+            onClose={closeQuickIconPicker}
+            onChoose={async (icon) => {
+              const { id, pageId } = quickIconPicker;
+              await insertIcon(api, icon, undefined, () => boardRef.current?.activePageId === pageId, id);
+              const current = iconPreferencesRef.current;
+              saveIconPreferences({ ...current, recent: [icon.id, ...current.recent.filter((item) => item !== icon.id)].slice(0, 12) });
+            }}
+            position={quickIconPicker.position}
+          />}
+          {!isPresenting && !codeEditor && <CodeBlockResize api={api} elements={elements} selectedIds={selectedIds} />}
           <ArrowheadGrid api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} />
           <CanvasColors api={api} color={canvasColor} gridStyle={activeGridStyle} onGridStyleChange={changeGridStyle} isOpen={openPanel === "canvas"} onToggle={() => togglePanel("canvas")} />
           <div className="export-menu">
