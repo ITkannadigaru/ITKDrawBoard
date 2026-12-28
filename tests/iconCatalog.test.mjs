@@ -6,11 +6,13 @@ import { createServer } from "vite";
 let server;
 let getIconCatalogMetadata;
 let matchesIconSearch;
+let iconNameSearchRank;
 let kubernetesIcons;
 let findKubernetesIcon;
 let loadLocalAwsIcons;
 let loadLocalAzureIcons;
 let loadLocalBrandIcons;
+let loadLocalSvgIcons;
 let wrapIconLabel;
 let hasIconNameLabel;
 let jpegDimensions;
@@ -22,13 +24,14 @@ before(async () => {
     server: { middlewareMode: true },
     appType: "custom",
   });
-  ({ getIconCatalogMetadata, matchesIconSearch } =
+  ({ getIconCatalogMetadata, matchesIconSearch, iconNameSearchRank } =
     await server.ssrLoadModule("/src/iconCatalog.ts"));
   ({ kubernetesIcons, findKubernetesIcon } =
     await server.ssrLoadModule("/src/kubernetesIcons.ts"));
   ({ loadLocalAwsIcons } = await server.ssrLoadModule("/src/localAwsIcons.ts"));
   ({ loadLocalAzureIcons } = await server.ssrLoadModule("/src/localAzureIcons.ts"));
   ({ loadLocalBrandIcons } = await server.ssrLoadModule("/src/localBrandIcons.ts"));
+  ({ loadLocalSvgIcons } = await server.ssrLoadModule("/src/localSvgIcons.ts"));
   ({ wrapIconLabel, hasIconNameLabel } = await server.ssrLoadModule("/src/iconLabels.ts"));
   ({ jpegDimensions } = await server.ssrLoadModule("/src/exportDimensions.ts"));
 });
@@ -63,6 +66,11 @@ test("search ignores spacing and punctuation without matching unrelated names", 
   assert.equal(matchesIconSearch("loadbalancer", ["Load-Balancer"]), true);
   assert.equal(matchesIconSearch("load balancer", ["LoadBalancer"]), true);
   assert.equal(matchesIconSearch("loadbalancer", ["Network Gateway"]), false);
+  assert.ok(iconNameSearchRank("vpc", "VPC") < iconNameSearchRank("vpc", "VPC flow logs"));
+  assert.ok(iconNameSearchRank("vpc", "VPC flow logs") < iconNameSearchRank("vpc", "Amazon VPC gateway"));
+  assert.ok(iconNameSearchRank("vpc", "Amazon VPC gateway") < iconNameSearchRank("vpc", "Amazon Simple Queue Service"));
+  assert.ok(iconNameSearchRank("python", "Python (original)") < iconNameSearchRank("python", "IPython (original)"));
+  assert.ok(iconNameSearchRank("python", "IPython (original)") < iconNameSearchRank("python", "Tool with matching tag"));
 });
 
 test("official Kubernetes icons replace legacy names and retain useful search aliases", () => {
@@ -148,6 +156,42 @@ test("local brand images are optional and reject unsafe paths", async () => {
     assert.equal(icons.get("docker"), "./local-brand-icons/docker.png");
     globalThis.fetch = async () => Response.json({ github: "../github.png" });
     await assert.rejects(loadLocalBrandIcons("./"), /invalid/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("desktop index fallback is treated as a missing optional manifest", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const index = '<!doctype html><html><head><title>ITKDraw Board</title></head><body><div id="root"></div></body></html>';
+    globalThis.fetch = async () => new Response(index, { headers: { "content-type": "application/json" } });
+    assert.deepEqual(await loadLocalAwsIcons("./"), []);
+    assert.deepEqual(await loadLocalAzureIcons("./"), []);
+    assert.equal((await loadLocalBrandIcons("./")).size, 0);
+
+    globalThis.fetch = async () => new Response("{invalid", { headers: { "content-type": "application/json" } });
+    await assert.rejects(loadLocalAwsIcons("./"), /invalid JSON/);
+    await assert.rejects(loadLocalBrandIcons("./"), /invalid JSON/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("local Devicon variants are searchable SVGs in the Development category", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => Response.json([
+      { path: "nodejs-original.svg", name: "Nodejs", aliases: ["node", "javascript"] },
+      { path: "nodejs-plain.svg", name: "Nodejs", aliases: ["node"] },
+    ]);
+    const icons = await loadLocalSvgIcons("./", "Devicon");
+    assert.equal(icons.length, 2);
+    assert.equal(icons[0].category, "Development");
+    assert.equal(icons[0].variant, "original");
+    assert.equal(icons[1].variant, "plain");
+    assert.equal(icons[0].svgUrl, "./local-devicon-icons/files/nodejs-original.svg");
+    assert.ok(matchesIconSearch("javascript", [icons[0].name, ...icons[0].keywords]));
   } finally {
     globalThis.fetch = originalFetch;
   }

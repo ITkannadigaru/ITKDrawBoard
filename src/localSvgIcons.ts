@@ -1,3 +1,5 @@
+import { loadLocalIconManifest } from "./localIconManifest";
+
 type LocalSvgIcon = {
   path: string;
   name: string;
@@ -14,20 +16,19 @@ function isLocalSvgIcon(value: unknown): value is LocalSvgIcon {
     value.aliases.every((alias: unknown) => typeof alias === "string");
 }
 
-export async function loadLocalSvgIcons(baseUrl: string, provider: "AWS" | "Azure") {
+export async function loadLocalSvgIcons(baseUrl: string, provider: "AWS" | "Azure" | "Devicon") {
   const root = `${baseUrl}local-${provider.toLowerCase()}-icons/`;
-  const response = await fetch(`${root}manifest.json`);
-  if (response.status === 404 || (response.ok && response.headers.get("content-type")?.includes("text/html"))) {
-    return [];
-  }
-  if (!response.ok) throw new Error(`Could not load local ${provider} icons: ${response.status}`);
-  const data: unknown = await response.json();
+  const manifest = await loadLocalIconManifest(`${root}manifest.json`, provider);
+  if (!manifest.found) return [];
+  const data = manifest.data;
   if (!Array.isArray(data) || !data.every(isLocalSvgIcon)) {
     throw new Error(`The local ${provider} icon manifest is invalid. Import the package again.`);
   }
   const unique = new Map<string, LocalSvgIcon>();
   for (const icon of data) {
-    const key = icon.name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const key = provider === "Devicon"
+      ? icon.path
+      : icon.name.toLowerCase().replace(/[^a-z0-9]+/g, "");
     const existing = unique.get(key);
     if (existing) {
       existing.aliases = [...new Set([...existing.aliases, ...icon.aliases])];
@@ -38,10 +39,13 @@ export async function loadLocalSvgIcons(baseUrl: string, provider: "AWS" | "Azur
   return [...unique.values()].map((icon) => ({
     id: `local-${provider.toLowerCase()}:${icon.path}`,
     name: icon.name,
-    category: provider,
+    category: provider === "Devicon" ? "Development" : provider,
     collection: `${provider} (local)`,
-    description: `${provider} architecture icon from your local package.`,
+    description: provider === "Devicon" ? "Development tool SVG from Devicon." : `${provider} architecture icon from your local package.`,
     keywords: icon.aliases,
     svgUrl: `${root}files/${icon.path.split("/").map(encodeURIComponent).join("/")}`,
+    variant: provider === "Devicon"
+      ? icon.path.match(/-(original|plain|line)(-wordmark)?\.svg$/)?.slice(1).filter(Boolean).map((part) => part.replace(/^-/, "")).join(" ")
+      : undefined,
   }));
 }

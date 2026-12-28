@@ -42,10 +42,11 @@ test("arrow defaults reset on tool entry but respect edits while the tool stays 
     updateScene: (update) => { updates.push(update); },
   };
   const unsubscribe = resetArrowheadsOnToolChange(api);
-  const emit = (type, start, end) => listener([], {
+  const emit = (type, start, end, arrowType = "elbow") => listener([], {
     activeTool: { type },
     currentItemStartArrowhead: start,
     currentItemEndArrowhead: end,
+    currentItemArrowType: arrowType,
   }, {});
 
   emit("arrow", "arrow", "circle");
@@ -60,6 +61,12 @@ test("arrow defaults reset on tool entry but respect edits while the tool stays 
   emit("selection", null, "triangle");
   emit("arrow", null, "triangle");
   assert.equal(updates.length, 2);
+  emit("selection", null, "triangle", "round");
+  emit("arrow", null, "triangle", "round");
+  assert.equal(updates.length, 3);
+  assert.equal(updates[2].appState.currentItemArrowType, "elbow");
+  emit("arrow", null, "triangle", "sharp");
+  assert.equal(updates.length, 3);
   unsubscribe();
   assert.equal(unsubscribed, true);
 });

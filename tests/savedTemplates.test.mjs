@@ -4,6 +4,7 @@ import { createServer } from "vite";
 
 let server;
 let duplicateTemplate;
+let selectedTemplateElements;
 
 before(async () => {
   server = await createServer({
@@ -12,7 +13,7 @@ before(async () => {
     server: { middlewareMode: true },
     appType: "custom",
   });
-  ({ duplicateTemplate } = await server.ssrLoadModule("/src/savedTemplates.ts"));
+  ({ duplicateTemplate, selectedTemplateElements } = await server.ssrLoadModule("/src/savedTemplates.ts"));
 });
 
 after(async () => {
@@ -57,4 +58,18 @@ test("template copies reject missing images and remove dangling bindings", () =>
     { ...common, id: "arrow", type: "arrow", startBinding: { elementId: "outside" }, endBinding: null },
   ], {}, { x: 0, y: 0 });
   assert.equal(elements[0].startBinding, null);
+});
+
+test("selected templates include bound text and frame contents but not unrelated objects", () => {
+  const common = { x: 0, y: 0, groupIds: [], frameId: null, boundElements: null };
+  const elements = [
+    { ...common, id: "frame", type: "frame" },
+    { ...common, id: "box", type: "rectangle", frameId: "frame" },
+    { ...common, id: "text", type: "text", containerId: "box" },
+    { ...common, id: "other", type: "rectangle" },
+    { ...common, id: "deleted", type: "rectangle", frameId: "frame", isDeleted: true },
+  ];
+  assert.deepEqual(selectedTemplateElements(elements, { frame: true }).map(({ id }) => id), ["frame", "box", "text"]);
+  assert.deepEqual(selectedTemplateElements(elements, { box: true }).map(({ id }) => id), ["box", "text"]);
+  assert.deepEqual(selectedTemplateElements(elements, {}).map(({ id }) => id), []);
 });

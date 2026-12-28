@@ -153,3 +153,14 @@ export function matchesIconSearch(
       normalizedValue.replace(/ /g, "").includes(compactQuery);
   });
 }
+
+export function iconNameSearchRank(query: string, name: string) {
+  const search = normalize(query).replace(/ /g, "");
+  const normalizedName = normalize(name);
+  const compactName = normalizedName.replace(/ /g, "");
+  if (!search) return 0;
+  if (compactName === search) return 0;
+  if (compactName.startsWith(search)) return 1;
+  if (normalizedName.split(" ").includes(search)) return 2;
+  return compactName.includes(search) ? 3 : 4;
+}

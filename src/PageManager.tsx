@@ -61,6 +61,8 @@ export default function PageManager({
   onRestore: (id: string) => void;
   onPermanentlyDelete: (id: string) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const visiblePages = board.pages.filter((page) => page.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const dropPage = (event: DragEvent, targetId: string) => {
     if (!event.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return;
     event.preventDefault();
@@ -69,9 +71,20 @@ export default function PageManager({
   return (
     <section className="page-manager" aria-label="Manage pages">
       <h2>Pages</h2>
+      <input
+        aria-label="Search pages"
+        className="page-manager__search"
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search pages"
+        type="search"
+        value={query}
+      />
       <p>Drag a page or use the arrow buttons to reorder.</p>
+      {!visiblePages.length && <p>No matching pages.</p>}
       <div className="page-manager__list">
-        {board.pages.map((page, index) => (
+        {visiblePages.map((page) => {
+          const index = board.pages.findIndex((entry) => entry.id === page.id);
+          return (
           <div
             className="page-manager__item"
             key={page.id}
@@ -100,7 +113,8 @@ export default function PageManager({
               <button aria-label={`Duplicate ${page.name}`} onClick={() => onDuplicate(page.id)} type="button">Duplicate</button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
       <h2>Page trash <small>{board.trash?.length ?? 0}</small></h2>
       {!board.trash?.length ? <p>No deleted pages.</p> : (

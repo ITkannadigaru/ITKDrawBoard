@@ -22,12 +22,16 @@ export default defineConfig({
         const localIcons = resolve('public/local-aws-icons')
         const localAzure = resolve('public/local-azure-icons')
         const localBrands = resolve('public/local-brand-icons')
+        const localDevicon = resolve('public/local-devicon-icons')
+        const archive = resolve('public/Archive.zip')
         await cp('public', options.dir ?? 'dist', {
           recursive: true,
           filter: (source) =>
+            resolve(source) !== archive &&
             (process.env.ITKDRAW_INCLUDE_LOCAL_AWS === '1' || resolve(source) !== localIcons) &&
             (process.env.ITKDRAW_INCLUDE_LOCAL_AZURE === '1' || resolve(source) !== localAzure) &&
-            (process.env.ITKDRAW_INCLUDE_LOCAL_BRAND_ICONS === '1' || resolve(source) !== localBrands),
+            (process.env.ITKDRAW_INCLUDE_LOCAL_BRAND_ICONS === '1' || resolve(source) !== localBrands) &&
+            (process.env.ITKDRAW_INCLUDE_LOCAL_DEVICON === '1' || resolve(source) !== localDevicon),
         })
       },
     },

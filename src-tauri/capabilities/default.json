@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Allow the board window to handle its close request.",
+  "windows": ["main"],
+  "permissions": ["core:default", "core:window:allow-close"]
+}

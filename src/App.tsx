@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { createPortal } from "react-dom";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   CaptureUpdateAction,
   convertToExcalidrawElements,
@@ -9,6 +12,7 @@ import {
   getDataURL,
   loadLibraryFromBlob,
   MainMenu,
+  newElementWith,
   restore,
   serializeAsJSON,
   viewportCoordsToSceneCoords,
@@ -19,6 +23,7 @@ import "@excalidraw/excalidraw/index.css";
 import "./App.css";
 import {
   getIconCatalogMetadata,
+  iconNameSearchRank,
   ICON_ANCHOR_FLAG,
   matchesIconSearch,
 } from "./iconCatalog";
@@ -30,6 +35,8 @@ import PenWidthOption from "./PenWidthOption";
 import ExtraColorRows from "./ExtraColorRows";
 import CurveEditOption from "./CurveEditOption";
 import ConnectOption from "./ConnectOption";
+import QuickConnect from "./QuickConnect";
+import { createQuickArrow, duplicateQuickConnection, QUICK_PLACEHOLDER_FLAG } from "./quickConnection";
 import ArrowheadGrid from "./ArrowheadGrid";
 import { defaultArrowheads, resetArrowheadsOnToolChange } from "./arrowDefaults";
 import {
@@ -41,11 +48,12 @@ import {
   type SavedBoard,
   type SavedTemplate,
 } from "./sceneStorage";
-import { duplicateTemplate } from "./savedTemplates";
+import { duplicateTemplate, selectedTemplateElements } from "./savedTemplates";
 import { technologyIcons } from "./technologyIcons";
 import { findKubernetesIcon, kubernetesIcons } from "./kubernetesIcons";
 import { loadLocalAwsIcons } from "./localAwsIcons";
 import { loadLocalAzureIcons } from "./localAzureIcons";
+import { loadLocalSvgIcons } from "./localSvgIcons";
 import { loadLocalBrandIcons } from "./localBrandIcons";
 import { loadLocalPng } from "./localPng";
 import { hasIconNameLabel, wrapIconLabel } from "./iconLabels";
@@ -66,10 +74,12 @@ type IconEntry = {
   labelInImage?: boolean;
   darkSvg?: string;
   textOnly?: boolean;
+  variant?: string;
   name: string;
 };
 
 type IconPreferences = { favorites: string[]; recent: string[] };
+type LibraryTab = "icons" | "templates";
 const ICON_PAGE_SIZE = 40;
 const boardMainMenu = (
   <MainMenu>
@@ -171,6 +181,13 @@ const boardThemes = [
 ];
 
 const ICON_DRAG_TYPE = "application/x-itkdraw-icon";
+const TEMPLATE_DRAG_TYPE = "application/x-itkdraw-template";
+type DropPosition = { clientX: number; clientY: number };
+
+function startTemplateDrag(event: DragEvent<HTMLButtonElement>, value: string) {
+  event.dataTransfer.setData(TEMPLATE_DRAG_TYPE, value);
+  event.dataTransfer.effectAllowed = "copy";
+}
 
 function colorLuminance(color: string) {
   const shortHex = /^#([\da-f])([\da-f])([\da-f])$/i.exec(color);
@@ -269,10 +286,11 @@ async function loadDefaultIconLibraries(api: ExcalidrawAPI) {
     }),
   );
   const iconEntries = entries.flat();
-  const [localAws, localAzure, localBrands] = await Promise.all([
+  const [localAws, localAzure, localBrands, localDevicons] = await Promise.all([
     loadLocalAwsIcons(import.meta.env.BASE_URL),
     loadLocalAzureIcons(import.meta.env.BASE_URL),
     loadLocalBrandIcons(import.meta.env.BASE_URL),
+    loadLocalSvgIcons(import.meta.env.BASE_URL, "Devicon"),
   ]);
   const removedLibraryIds = new Set(
     iconEntries.filter(({ category, collection, name }) =>
@@ -360,6 +378,7 @@ async function loadDefaultIconLibraries(api: ExcalidrawAPI) {
       ...technologyEntries.filter(({ svg, imageUrl }) => svg || imageUrl),
       ...legacyEntries.filter(({ svg, svgUrl }) => svg || svgUrl),
       ...additionalKubernetes,
+      ...localDevicons,
       ...localAws.filter(({ id }) => !usedLocalAws.has(id)),
       ...localAzure,
       ...legacyEntries.filter(({ svg, svgUrl }) => !svg && !svgUrl),
@@ -374,6 +393,7 @@ async function insertIcon(
   icon: IconEntry,
   dropPosition?: { clientX: number; clientY: number },
   isCurrentPage: () => boolean = () => true,
+  replacementId?: string,
 ) {
   const appState = api.getAppState();
   await document.fonts.load("14px Cascadia");
@@ -570,23 +590,78 @@ async function insertIcon(
       { ...label, x: (minX + maxX - label.width) / 2, groupIds: [groupId] },
     ];
   }
-  api.updateScene({
-    elements: [...api.getSceneElements(), ...inserted],
-    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-  });
-  if (!dropPosition) {
+  if (replacementId) {
+    const svg = await exportToSvg({
+      elements: inserted,
+      files: api.getFiles(),
+      appState: { exportBackground: false },
+      exportPadding: 0,
+      reuseImages: true,
+    });
+    const dataURL = await getDataURL(new Blob([svg.outerHTML], { type: "image/svg+xml" }));
+    if (!isCurrentPage()) throw new Error("The page changed before the icon could be inserted.");
+    const elements = api.getSceneElements();
+    const placeholder = elements.find((element) => element.id === replacementId && !element.isDeleted);
+    if (!placeholder || placeholder.type !== "rectangle" || !placeholder.customData?.[QUICK_PLACEHOLDER_FLAG] ||
+        placeholder.locked || placeholder.groupIds.length) {
+      throw new Error("The rectangle is no longer available for replacement. Remove it from its group first.");
+    }
+    const [minX, minY, maxX, maxY] = getCommonBounds(inserted);
+    const sourceWidth = maxX - minX;
+    const sourceHeight = maxY - minY;
+    if (sourceWidth <= 0 || sourceHeight <= 0) throw new Error(`The ${icon.name} icon has no visible size.`);
+    const scale = Math.min(placeholder.width / sourceWidth, placeholder.height / sourceHeight);
+    const width = sourceWidth * scale;
+    const height = sourceHeight * scale;
+    const fileId = crypto.randomUUID() as FileId;
+    api.addFiles([{ id: fileId, dataURL, mimeType: "image/svg+xml", created: Date.now() }]);
+    const groupId = crypto.randomUUID();
+    const [image] = convertToExcalidrawElements([{
+      type: "image",
+      x: placeholder.x + (placeholder.width - width) / 2,
+      y: placeholder.y + (placeholder.height - height) / 2,
+      width,
+      height,
+      angle: placeholder.angle,
+      fileId,
+      status: "saved",
+      groupIds: [groupId],
+    }]);
+    if (!image) throw new Error(`Could not create the ${icon.name} icon.`);
+    const anchor = newElementWith(placeholder, {
+      strokeColor: "transparent",
+      backgroundColor: "transparent",
+      groupIds: [groupId],
+      customData: { ...placeholder.customData, [QUICK_PLACEHOLDER_FLAG]: false, [ICON_ANCHOR_FLAG]: true },
+    });
+    api.updateScene({
+      elements: elements.flatMap((element) => element.id === anchor.id ? [anchor, image] : [element]),
+      appState: { selectedElementIds: { [anchor.id]: true, [image.id]: true } },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  } else {
+    api.updateScene({
+      elements: [...api.getSceneElements(), ...inserted],
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }
+  if (!dropPosition && !replacementId) {
     api.scrollToContent(inserted, { fitToContent: false, duration: 250 });
   }
 }
 
-function addTemplate(api: ExcalidrawAPI, nodes: string[]) {
+function addTemplateToCanvas(api: ExcalidrawAPI, nodes: string[], dropPosition?: DropPosition) {
   const gap = 48;
   const cardWidth = 190;
   const cardHeight = 104;
   const totalWidth = nodes.length * cardWidth + (nodes.length - 1) * gap;
-  const { width, height, scrollX, scrollY, zoom } = api.getAppState();
-  const startX = (width / 2 - scrollX) / zoom.value - totalWidth / 2;
-  const startY = (height / 2 - scrollY) / zoom.value - cardHeight / 2;
+  const appState = api.getAppState();
+  const { width, height, scrollX, scrollY, zoom } = appState;
+  const center = dropPosition
+    ? viewportCoordsToSceneCoords(dropPosition, appState)
+    : { x: (width / 2 - scrollX) / zoom.value, y: (height / 2 - scrollY) / zoom.value };
+  const startX = center.x - totalWidth / 2;
+  const startY = center.y - cardHeight / 2;
   const colors = ["#172A3A", "#282238", "#2B271B", "#172B27"];
 
   const cards = nodes.map((text, index) => ({
@@ -625,18 +700,19 @@ function addTemplate(api: ExcalidrawAPI, nodes: string[]) {
   api.updateScene({
     elements: [...api.getSceneElements(), ...elements],
   });
-  api.scrollToContent(elements, { fitToContent: true, duration: 350 });
+  if (!dropPosition) api.scrollToContent(elements, { fitToContent: true, duration: 350 });
 }
 
-function addTeachingPrompt(api: ExcalidrawAPI, title: string, color: string) {
+function addTeachingPrompt(api: ExcalidrawAPI, title: string, color: string, dropPosition?: DropPosition) {
   const appState = api.getAppState();
-  const centerX = (appState.width / 2 - appState.scrollX) / appState.zoom.value;
-  const centerY = (appState.height / 2 - appState.scrollY) / appState.zoom.value;
+  const center = dropPosition
+    ? viewportCoordsToSceneCoords(dropPosition, appState)
+    : { x: (appState.width / 2 - appState.scrollX) / appState.zoom.value, y: (appState.height / 2 - appState.scrollY) / appState.zoom.value };
   const elements = convertToExcalidrawElements([
     {
       type: "rectangle",
-      x: centerX - 115,
-      y: centerY - 48,
+      x: center.x - 115,
+      y: center.y - 48,
       width: 230,
       height: 96,
       backgroundColor: color,
@@ -656,7 +732,7 @@ function addTeachingPrompt(api: ExcalidrawAPI, title: string, color: string) {
   api.updateScene({
     elements: [...api.getSceneElements(), ...elements],
   });
-  api.scrollToContent(elements, { fitToContent: false, duration: 250 });
+  if (!dropPosition) api.scrollToContent(elements, { fitToContent: false, duration: 250 });
 }
 
 function IconLibrary({
@@ -677,8 +753,15 @@ function IconLibrary({
   templateError,
   preferenceError,
   isOpen,
-  onToggle,
   onClose,
+  libraryTab,
+  setLibraryTab,
+  replacing,
+  onCancelReplacement,
+  query,
+  setQuery,
+  category,
+  setCategory,
 }: {
   api: ExcalidrawAPI;
   icons: IconEntry[];
@@ -690,19 +773,23 @@ function IconLibrary({
   savedTemplates: SavedTemplate[] | null;
   selectedTemplateId: string;
   onSelectTemplate: (id: string) => void;
-  onSaveTemplate: (name: string) => Promise<boolean>;
-  onInsertTemplate: () => void;
+  onSaveTemplate: (name: string, selectionOnly: boolean) => Promise<boolean>;
+  onInsertTemplate: (position?: DropPosition, templateId?: string) => void;
   onDeleteTemplate: () => void;
   templateBusy: boolean;
   templateError: string | null;
   preferenceError: string | null;
   isOpen: boolean;
-  onToggle: () => void;
   onClose: () => void;
+  libraryTab: LibraryTab;
+  setLibraryTab: (tab: LibraryTab) => void;
+  replacing: boolean;
+  onCancelReplacement: () => void;
+  query: string;
+  setQuery: (query: string) => void;
+  category: string;
+  setCategory: (category: string) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [libraryTab, setLibraryTab] = useState<"icons" | "templates">("icons");
-  const [category, setCategory] = useState("All categories");
   const [visibleCount, setVisibleCount] = useState(ICON_PAGE_SIZE);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -727,19 +814,20 @@ function IconLibrary({
             icon.description,
             ...icon.keywords,
           ]),
-      );
+      )
+      .sort((a, b) => iconNameSearchRank(query, a.name) - iconNameSearchRank(query, b.name));
   }, [category, icons, query]);
   const favoriteIcons = useMemo(
-    () => favorites.flatMap((id) => matchingIcons.find((icon) => icon.id === id) ?? []),
-    [favorites, matchingIcons],
+    () => query.trim() ? [] : favorites.flatMap((id) => matchingIcons.find((icon) => icon.id === id) ?? []),
+    [favorites, matchingIcons, query],
   );
   const recentIcons = useMemo(
-    () => recent.filter((id) => !favorites.includes(id)).flatMap((id) => matchingIcons.find((icon) => icon.id === id) ?? []),
-    [recent, favorites, matchingIcons],
+    () => query.trim() ? [] : recent.filter((id) => !favorites.includes(id)).flatMap((id) => matchingIcons.find((icon) => icon.id === id) ?? []),
+    [recent, favorites, matchingIcons, query],
   );
   const remainingIcons = useMemo(
-    () => matchingIcons.filter((icon) => !favorites.includes(icon.id) && !recent.includes(icon.id)),
-    [matchingIcons, favorites, recent],
+    () => query.trim() ? matchingIcons : matchingIcons.filter((icon) => !favorites.includes(icon.id) && !recent.includes(icon.id)),
+    [matchingIcons, favorites, recent, query],
   );
   const visibleIcons = useMemo(
     () => remainingIcons.slice(0, visibleCount),
@@ -820,7 +908,7 @@ function IconLibrary({
       {items.map((icon) => (
         <div className="teaching-studio__icon-card" key={icon.id}>
           <button
-            aria-label={`Add ${icon.name}${icon.textOnly ? " as text" : ""}`}
+            aria-label={`Add ${icon.name}${icon.variant ? ` (${icon.variant})` : ""}${icon.textOnly ? " as text" : ""}`}
             className="teaching-studio__icon-result"
             data-icon-id={icon.id}
             draggable
@@ -843,7 +931,7 @@ function IconLibrary({
             </span>
             <span className="teaching-studio__icon-copy">
               <strong title={icon.name}>{icon.name}</strong>
-              <small>{icon.category}{icon.item && !icon.svg && !icon.svgUrl && !icon.imageUrl ? " · Legacy" : ""}</small>
+              <small>{icon.variant ?? icon.category}{icon.item && !icon.svg && !icon.svgUrl && !icon.imageUrl ? " · Legacy" : ""}</small>
               {icon.textOnly && <small className="teaching-studio__unavailable">Logo unavailable · text only</small>}
             </span>
           </button>
@@ -864,15 +952,6 @@ function IconLibrary({
 
   return (
     <div className="teaching-studio">
-      <button
-        aria-expanded={isOpen}
-        className="teaching-studio__toggle"
-        onClick={onToggle}
-        type="button"
-      >
-        <span aria-hidden="true">◈</span> Icons &amp; templates
-      </button>
-
       {isOpen && (
         <section
           aria-label="Icons and templates"
@@ -880,10 +959,7 @@ function IconLibrary({
           ref={panelRef}
         >
           <header className="teaching-studio__header">
-            <div>
-              <p className="teaching-studio__eyebrow">YOUR CREATIVE TOOLKIT</p>
-              <h1>Icons &amp; templates</h1>
-            </div>
+            <h1>{libraryTab === "icons" ? "Icons" : "Templates"}</h1>
             <button
               aria-label="Close icons and templates"
               className="teaching-studio__close"
@@ -920,15 +996,25 @@ function IconLibrary({
           {libraryTab === "icons" && (
           <div id="library-icons" role="tabpanel" aria-labelledby="library-tab-icons">
           <div className="teaching-studio__section">
+            {replacing && (
+              <div className="quick-connect__prompt" role="status">
+                <strong>Choose an icon to replace the rectangle</strong>
+                <button onClick={onCancelReplacement} type="button">Cancel replacement</button>
+              </div>
+            )}
             <label className="teaching-studio__search">
               <span aria-hidden="true">⌕</span>
               <input
                 aria-label="Search icons"
+                autoCapitalize="none"
+                autoComplete="off"
+                autoCorrect="off"
                 onChange={(event) => {
                   setQuery(event.target.value);
                   setVisibleCount(ICON_PAGE_SIZE);
                 }}
                 placeholder="Search pod, sidecar, AWS, Python..."
+                spellCheck={false}
                 type="search"
                 value={query}
               />
@@ -982,10 +1068,13 @@ function IconLibrary({
           <div className="teaching-studio__section">
             <h2>Start a diagram</h2>
             <div className="teaching-studio__template-grid">
-              {templates.map(({ title, nodes }) => (
+              {templates.map(({ title, nodes }, index) => (
                 <button
+                  draggable
                   key={title}
-                  onClick={() => addTemplate(api, nodes)}
+                  onClick={() => addTemplateToCanvas(api, nodes)}
+                  onDragStart={(event) => startTemplateDrag(event, `starter:${index}`)}
+                  title={`Click or drag ${title} onto the canvas`}
                   type="button"
                 >
                   {title}
@@ -997,7 +1086,7 @@ function IconLibrary({
           <div className="teaching-studio__section">
             <h2>My architecture templates</h2>
             <p className="teaching-studio__subtitle">
-              Save the entire current page, then insert a copy on any page. Stored locally on this device.
+              Select objects on the canvas to save just that selection, or save the entire page. Stored locally on this device.
             </p>
             <input
               aria-label="Template name"
@@ -1010,7 +1099,19 @@ function IconLibrary({
               className="teaching-studio__more"
               disabled={templateBusy || !savedTemplates}
               onClick={() => {
-                void onSaveTemplate(templateName).then((saved) => {
+                void onSaveTemplate(templateName, true).then((saved) => {
+                  if (saved) setTemplateName("");
+                });
+              }}
+              type="button"
+            >
+              Save selection as template
+            </button>
+            <button
+              className="teaching-studio__more"
+              disabled={templateBusy || !savedTemplates}
+              onClick={() => {
+                void onSaveTemplate(templateName, false).then((saved) => {
                   if (saved) setTemplateName("");
                 });
               }}
@@ -1030,7 +1131,14 @@ function IconLibrary({
                   ))}
                 </select>
                 <div className="teaching-studio__template-grid">
-                  <button disabled={templateBusy} onClick={onInsertTemplate} type="button">Insert on this page</button>
+                  <button
+                    disabled={templateBusy}
+                    draggable={!templateBusy}
+                    onClick={() => onInsertTemplate()}
+                    onDragStart={(event) => startTemplateDrag(event, `saved:${selectedTemplateId}`)}
+                    title="Click or drag the selected template onto the canvas"
+                    type="button"
+                  >Insert on this page</button>
                   <button disabled={templateBusy} onClick={onDeleteTemplate} type="button">Delete template</button>
                 </div>
               </>
@@ -1045,15 +1153,21 @@ function IconLibrary({
             </p>
             <div className="teaching-studio__template-grid">
               <button
+                draggable
                 onClick={() => onAddTemplate(architectureIcons, "gitops")}
+                onDragStart={(event) => startTemplateDrag(event, "architecture:gitops")}
+                title="Click or drag onto the canvas"
                 type="button"
               >
                 GitOps CI/CD delivery
               </button>
               <button
+                draggable
                 onClick={() =>
                   onAddTemplate(architectureIcons, "aws-kubernetes")
                 }
+                onDragStart={(event) => startTemplateDrag(event, "architecture:aws-kubernetes")}
+                title="Click or drag onto the canvas"
                 type="button"
               >
                 AWS + Kubernetes platform
@@ -1064,10 +1178,12 @@ function IconLibrary({
           <div className="teaching-studio__section">
             <h2>Drop in a teaching prompt</h2>
             <div className="teaching-studio__prompt-row">
-              {teachingPrompts.map(({ title, color }) => (
+              {teachingPrompts.map(({ title, color }, index) => (
                 <button
+                  draggable
                   key={title}
                   onClick={() => addTeachingPrompt(api, title, color)}
+                  onDragStart={(event) => startTemplateDrag(event, `prompt:${index}`)}
                   style={{ backgroundColor: color }}
                   type="button"
                 >
@@ -1085,6 +1201,53 @@ function IconLibrary({
         </section>
       )}
     </div>
+  );
+}
+
+function LibraryToolbar({
+  rootRef,
+  activeTab,
+  isOpen,
+  onOpen,
+}: {
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  activeTab: LibraryTab;
+  isOpen: boolean;
+  onOpen: (tab: LibraryTab) => void;
+}) {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const element = document.createElement("div");
+    element.className = "library-toolbar";
+    const place = () => {
+      const toolbar = root.querySelector(".App-toolbar-container");
+      const parent = toolbar ?? root;
+      if (element.parentElement !== parent) parent.appendChild(element);
+      element.classList.toggle("library-toolbar--fallback", !toolbar);
+      setSlot(element);
+    };
+    const observer = new MutationObserver(place);
+    observer.observe(root, { childList: true, subtree: true });
+    place();
+    return () => {
+      observer.disconnect();
+      element.remove();
+    };
+  }, [rootRef]);
+  return slot && createPortal(
+    (["icons", "templates"] as const).map((tab) => (
+      <button
+        aria-expanded={isOpen && activeTab === tab}
+        key={tab}
+        onClick={() => onOpen(tab)}
+        type="button"
+      >
+        {tab === "icons" ? "Icons" : "Templates"}
+      </button>
+    )),
+    slot,
   );
 }
 
@@ -1227,16 +1390,107 @@ export default function App() {
   const [presentationError, setPresentationError] = useState<string | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState("Loading board");
+  const saveStatusRef = useRef(saveStatus);
+  useEffect(() => { saveStatusRef.current = saveStatus; }, [saveStatus]);
   const [openPanel, setOpenPanel] = useState<"icons" | "canvas" | "export" | "pages" | null>(null);
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>("icons");
+  const [iconQuery, setIconQuery] = useState("");
+  const [iconCategory, setIconCategory] = useState("All categories");
+  const [replacementId, setReplacementId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [savedTemplates, setSavedTemplates] = useState<SavedTemplate[] | null>(null);
+  const [backupFolder, setBackupFolder] = useState<string | null>(null);
+  const lastAutomaticBackupRef = useRef<string | null>(null);
+  const automaticBackupBusyRef = useRef(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [templateBusy, setTemplateBusy] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
   const templateBusyRef = useRef(false);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke<string | null>("backup_folder")
+      .then(setBackupFolder)
+      .catch((error: unknown) => setBackupMessage(`Could not load automatic backup settings: ${String(error)}`));
+  }, []);
+
+  useEffect(() => {
+    const unsaved = () => pendingSceneRef.current !== null ||
+      !["Saved locally", "Loading board"].includes(saveStatusRef.current) ||
+      recoveryLockRef.current || templateBusyRef.current;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (unsaved()) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    if (!isTauri()) return () => window.removeEventListener("beforeunload", beforeUnload);
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void getCurrentWindow().onCloseRequested((event) => {
+      if (unsaved() && !window.confirm("There are unsaved changes or a save is in progress. Close anyway?")) {
+        event.preventDefault();
+      }
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    }).catch((error: unknown) => setPersistenceError(`Close protection could not be enabled: ${String(error)}`));
+    return () => {
+      disposed = true;
+      unlisten?.();
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, []);
+
+  const automaticBackup = useCallback(async () => {
+    const current = boardRef.current;
+    if (!api || !current || !savedTemplates || !backupFolder || automaticBackupBusyRef.current || recoveryLockRef.current) return;
+    automaticBackupBusyRef.current = true;
+    try {
+      const snapshot = serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), "local");
+      const boardSnapshot = {
+        ...current,
+        pages: current.pages.map((page) => page.id === current.activePageId ? { ...page, scene: snapshot } : page),
+      };
+      const contents = createBackup(boardSnapshot, savedTemplates);
+      if (contents === lastAutomaticBackupRef.current) return;
+      await invoke("write_automatic_backup", { contents });
+      lastAutomaticBackupRef.current = contents;
+    } catch (error) {
+      setBackupMessage(`Automatic backup failed: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      automaticBackupBusyRef.current = false;
+    }
+  }, [api, backupFolder, savedTemplates]);
+
+  useEffect(() => {
+    if (!backupFolder || !api || !savedTemplates) return;
+    const initial = window.setTimeout(() => void automaticBackup(), 0);
+    const timer = window.setInterval(() => void automaticBackup(), 5 * 60 * 1000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
+  }, [api, automaticBackup, backupFolder, savedTemplates]);
+
+  const chooseBackupFolder = async () => {
+    try {
+      const folder = await invoke<string | null>("choose_backup_folder");
+      if (folder) {
+        lastAutomaticBackupRef.current = null;
+        setBackupFolder(folder);
+        setBackupMessage(`Automatic backups will be saved in ${folder}.`);
+        if (folder === backupFolder) void automaticBackup();
+      }
+    } catch (error) {
+      setBackupMessage(`Could not choose a backup folder: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const closePanel = useCallback(() => {
+    setReplacementId(null);
+    setOpenPanel(null);
+  }, []);
 
   useEffect(() => {
     if (!backupBusy) return;
@@ -1252,6 +1506,7 @@ export default function App() {
     if (api && openPanel !== panel) {
       api.updateScene({ appState: { openPopup: null, openMenu: null, openSidebar: null } });
     }
+    setReplacementId(null);
     setOpenPanel((current) => current === panel ? null : panel);
   }, [api, openPanel]);
 
@@ -1259,12 +1514,12 @@ export default function App() {
     if (!openPanel) return;
     const closeOutside = (event: Event) => {
       if (event.target instanceof Element &&
-          !event.target.closest(".teaching-studio, .canvas-colors, .export-menu, .pages-bar")) {
-        setOpenPanel(null);
+          !event.target.closest(".teaching-studio, .library-toolbar, .quick-connect, .canvas-colors, .export-menu, .pages-bar")) {
+        closePanel();
       }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpenPanel(null);
+      if (event.key === "Escape") closePanel();
     };
     document.addEventListener("pointerdown", closeOutside, true);
     document.addEventListener("click", closeOutside, true);
@@ -1274,7 +1529,7 @@ export default function App() {
       document.removeEventListener("click", closeOutside, true);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [openPanel]);
+  }, [openPanel, closePanel]);
 
   const saveIconPreferences = useCallback((next: IconPreferences) => {
     iconPreferencesRef.current = next;
@@ -1300,19 +1555,23 @@ export default function App() {
   const addIcon = useCallback((icon: IconEntry, position?: { clientX: number; clientY: number }) => {
     if (!api || !boardRef.current) return;
     const pageId = boardRef.current.activePageId;
-    void insertIcon(api, icon, position, () => boardRef.current?.activePageId === pageId)
+    const replacement = position ? undefined : replacementId ?? undefined;
+    if (position) setReplacementId(null);
+    void insertIcon(api, icon, position, () => boardRef.current?.activePageId === pageId, replacement)
       .then(() => {
+        if (replacement) setReplacementId((current) => current === replacement ? null : current);
         setLibraryError(null);
         const current = iconPreferencesRef.current;
         saveIconPreferences({ ...current, recent: [icon.id, ...current.recent.filter((id) => id !== icon.id)].slice(0, 12) });
       })
       .catch((error: unknown) => setLibraryError(`Could not insert ${icon.name}: ${error instanceof Error ? error.message : String(error)}`));
-  }, [api, saveIconPreferences]);
+  }, [api, replacementId, saveIconPreferences]);
 
-  const addTemplate = useCallback((templateIcons: IconEntry[], template: "gitops" | "aws-kubernetes") => {
+  const addTemplate = useCallback((templateIcons: IconEntry[], template: "gitops" | "aws-kubernetes", position?: DropPosition) => {
     if (!api || !boardRef.current) return;
     const pageId = boardRef.current.activePageId;
-    void addArchitectureTemplate(api, templateIcons, template, () => boardRef.current?.activePageId === pageId)
+    const scenePosition = position ? viewportCoordsToSceneCoords(position, api.getAppState()) : undefined;
+    void addArchitectureTemplate(api, templateIcons, template, () => boardRef.current?.activePageId === pageId, scenePosition)
       .then(() => setLibraryError(null))
       .catch((error: unknown) => setLibraryError(`Could not insert the ${template} template: ${error instanceof Error ? error.message : String(error)}`));
   }, [api]);
@@ -1329,7 +1588,7 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
-  const saveCurrentTemplate = useCallback(async (name: string): Promise<boolean> => {
+  const saveCurrentTemplate = useCallback(async (name: string, selectionOnly: boolean): Promise<boolean> => {
     if (!api || !savedTemplates || templateBusyRef.current) return false;
     const trimmed = name.trim();
     if (!trimmed) {
@@ -1340,9 +1599,12 @@ export default function App() {
       setTemplateError("A template with that name already exists.");
       return false;
     }
-    const elements = api.getSceneElements();
+    const appState = api.getAppState();
+    const elements = selectionOnly
+      ? selectedTemplateElements(api.getSceneElements(), appState.selectedElementIds)
+      : api.getSceneElements();
     if (!elements.length) {
-      setTemplateError("Add something to this page before saving it as a template.");
+      setTemplateError(selectionOnly ? "Select objects on the canvas before saving a selection." : "Add something to this page before saving it as a template.");
       return false;
     }
     const files = api.getFiles();
@@ -1350,14 +1612,16 @@ export default function App() {
       setTemplateError("An image is not available yet. Wait for it to load before saving.");
       return false;
     }
-    const template: SavedTemplate = {
-      id: crypto.randomUUID(),
-      name: trimmed,
-      scene: serializeAsJSON(elements, api.getAppState(), files, "local"),
-    };
     templateBusyRef.current = true;
     setTemplateBusy(true);
     try {
+      const copied = selectionOnly ? duplicateTemplate(elements, files, { x: 0, y: 0 }) : null;
+      const templateFiles = copied ? Object.fromEntries(copied.files.map((file) => [file.id, file])) : files;
+      const template: SavedTemplate = {
+        id: crypto.randomUUID(),
+        name: trimmed,
+        scene: serializeAsJSON(copied?.elements ?? elements, appState, templateFiles, "local"),
+      };
       const next = [...savedTemplates, template];
       await saveTemplates(next);
       setSavedTemplates(next);
@@ -1373,8 +1637,8 @@ export default function App() {
     }
   }, [api, savedTemplates]);
 
-  const insertSavedTemplate = useCallback(() => {
-    const template = savedTemplates?.find(({ id }) => id === selectedTemplateId);
+  const insertSavedTemplate = useCallback((position?: DropPosition, templateId = selectedTemplateId) => {
+    const template = savedTemplates?.find(({ id }) => id === templateId);
     if (!api || !template) return;
     try {
       const parsed: unknown = JSON.parse(template.scene);
@@ -1384,17 +1648,21 @@ export default function App() {
       const restored = restore(parsed as Pick<ImportedDataState, "appState" | "elements" | "files">, null, null);
       if (!restored.elements.length) throw new Error("The template is empty.");
       const [x1, y1, x2, y2] = getCommonBounds(restored.elements);
-      const { width, height, scrollX, scrollY, zoom } = api.getAppState();
+      const appState = api.getAppState();
+      const { width, height, scrollX, scrollY, zoom } = appState;
+      const center = position
+        ? viewportCoordsToSceneCoords(position, appState)
+        : { x: (width / 2 - scrollX) / zoom.value, y: (height / 2 - scrollY) / zoom.value };
       const copy = duplicateTemplate(restored.elements, restored.files, {
-        x: (width / 2 - scrollX) / zoom.value - (x1 + x2) / 2,
-        y: (height / 2 - scrollY) / zoom.value - (y1 + y2) / 2,
+        x: center.x - (x1 + x2) / 2,
+        y: center.y - (y1 + y2) / 2,
       });
       api.addFiles(copy.files);
       api.updateScene({
         elements: [...api.getSceneElements(), ...copy.elements],
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       });
-      api.scrollToContent(copy.elements, { fitToContent: false, duration: 250 });
+      if (!position) api.scrollToContent(copy.elements, { fitToContent: false, duration: 250 });
       setTemplateError(null);
     } catch (error) {
       setTemplateError(`Could not insert template: ${error instanceof Error ? error.message : String(error)}`);
@@ -1619,7 +1887,7 @@ export default function App() {
     setElements([]);
     setSelectedIds([]);
     setHighlightedElementId(null);
-    setOpenPanel(null);
+    closePanel();
     persistBoard({ ...current, activePageId: pageId });
   };
 
@@ -1630,6 +1898,7 @@ export default function App() {
     const id = crypto.randomUUID();
     let number = current.pages.length + 1;
     while (current.pages.some((page) => page.name === `Page ${number}`)) number++;
+    setReplacementId(null);
     setApi(null);
     setElements([]);
     setSelectedIds([]);
@@ -1661,6 +1930,7 @@ export default function App() {
     savePendingScene();
     const latest = boardRef.current!;
     const pages = latest.pages.filter(({ id }) => id !== latest.activePageId);
+    setReplacementId(null);
     setApi(null);
     setElements([]);
     setSelectedIds([]);
@@ -1678,6 +1948,7 @@ export default function App() {
     const index = current.pages.findIndex((item) => item.id === pageId);
     const pages = [...current.pages];
     pages.splice(index + 1, 0, { ...page, id, name: `${page.name} copy` });
+    setReplacementId(null);
     setApi(null);
     setElements([]);
     setSelectedIds([]);
@@ -1806,32 +2077,54 @@ export default function App() {
     });
   };
 
-  const isIconCanvasDrag = (event: DragEvent<HTMLDivElement>) =>
-    event.dataTransfer.types.includes(ICON_DRAG_TYPE) &&
+  const isLibraryCanvasDrag = (event: DragEvent<HTMLDivElement>) =>
+    (event.dataTransfer.types.includes(ICON_DRAG_TYPE) || event.dataTransfer.types.includes(TEMPLATE_DRAG_TYPE)) &&
     event.target instanceof Element &&
     Boolean(event.target.closest("canvas.excalidraw__canvas.interactive"));
 
   const handleIconDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!isIconCanvasDrag(event)) return;
+    if (!isLibraryCanvasDrag(event)) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = "copy";
   };
 
   const handleIconDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!isIconCanvasDrag(event)) return;
+    if (!isLibraryCanvasDrag(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    const icon = icons.find(({ id }) => id === event.dataTransfer.getData(ICON_DRAG_TYPE));
-    if (!api || !icon) {
-      setLibraryError("The dragged icon could not be added. Please try again.");
+    if (!api) {
+      setLibraryError("The canvas is not ready. Please try again.");
       return;
     }
-    addIcon(icon, { clientX: event.clientX, clientY: event.clientY });
+    const position = { clientX: event.clientX, clientY: event.clientY };
+    if (event.dataTransfer.types.includes(ICON_DRAG_TYPE)) {
+      const icon = icons.find(({ id }) => id === event.dataTransfer.getData(ICON_DRAG_TYPE));
+      if (!icon) {
+        setLibraryError("The dragged icon could not be added. Please try again.");
+        return;
+      }
+      addIcon(icon, position);
+      return;
+    }
+    const value = event.dataTransfer.getData(TEMPLATE_DRAG_TYPE);
+    const [kind, id] = value.split(":");
+    if (kind === "starter" && /^\d+$/.test(id ?? "") && templates[Number(id)]) {
+      addTemplateToCanvas(api, templates[Number(id)].nodes, position);
+    } else if (kind === "prompt" && /^\d+$/.test(id ?? "") && teachingPrompts[Number(id)]) {
+      const prompt = teachingPrompts[Number(id)];
+      addTeachingPrompt(api, prompt.title, prompt.color, position);
+    } else if (kind === "architecture" && (id === "gitops" || id === "aws-kubernetes")) {
+      addTemplate(icons.filter((icon) => Boolean(icon.item || icon.svgUrl || icon.imageUrl)), id, position);
+    } else if (kind === "saved" && savedTemplates?.some((template) => template.id === id)) {
+      insertSavedTemplate(position, id);
+    } else {
+      setLibraryError("The dragged template could not be added. Please try again.");
+    }
   };
 
   const setPresentationMode = (presenting: boolean) => {
-    setOpenPanel(null);
+    closePanel();
     setIsPresenting(presenting);
     api?.updateScene({
       appState: {
@@ -1980,7 +2273,15 @@ export default function App() {
         </nav>
       )}
       {api && icons.length > 0 && (
-        <IconLibrary api={api} icons={icons} favorites={iconPreferences.favorites} recent={iconPreferences.recent} onInsert={addIcon} onFavorite={toggleFavorite} onAddTemplate={addTemplate} savedTemplates={savedTemplates} selectedTemplateId={selectedTemplateId} onSelectTemplate={setSelectedTemplateId} onSaveTemplate={saveCurrentTemplate} onInsertTemplate={insertSavedTemplate} onDeleteTemplate={() => void deleteSavedTemplate()} templateBusy={templateBusy} templateError={templateError} preferenceError={preferenceError} isOpen={openPanel === "icons"} onToggle={() => togglePanel("icons")} onClose={() => setOpenPanel(null)} />
+        <>
+          <LibraryToolbar rootRef={appShellRef} activeTab={libraryTab} isOpen={openPanel === "icons"} onOpen={(tab) => {
+            if (openPanel !== "icons") api.updateScene({ appState: { openPopup: null, openMenu: null, openSidebar: null } });
+            setReplacementId(null);
+            setOpenPanel(openPanel === "icons" && libraryTab === tab ? null : "icons");
+            setLibraryTab(tab);
+          }} />
+          <IconLibrary api={api} icons={icons} favorites={iconPreferences.favorites} recent={iconPreferences.recent} onInsert={addIcon} onFavorite={toggleFavorite} onAddTemplate={addTemplate} savedTemplates={savedTemplates} selectedTemplateId={selectedTemplateId} onSelectTemplate={setSelectedTemplateId} onSaveTemplate={saveCurrentTemplate} onInsertTemplate={insertSavedTemplate} onDeleteTemplate={() => void deleteSavedTemplate()} templateBusy={templateBusy} templateError={templateError} preferenceError={preferenceError} isOpen={openPanel === "icons"} onClose={closePanel} libraryTab={libraryTab} setLibraryTab={(tab) => { if (tab !== "icons") setReplacementId(null); setLibraryTab(tab); }} replacing={!!replacementId} onCancelReplacement={() => setReplacementId(null)} query={iconQuery} setQuery={setIconQuery} category={iconCategory} setCategory={setIconCategory} />
+        </>
       )}
       {api && (
         <>
@@ -1993,7 +2294,27 @@ export default function App() {
           <PenWidthOption api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} penActive={penActive} currentWidth={currentStrokeWidth} />
           <ExtraColorRows api={api} rootRef={appShellRef} elements={elements} />
           <CurveEditOption api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} />
-          <ConnectOption api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} />
+          <ConnectOption api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} onReplace={(id) => {
+            if (!icons.length) {
+              setLibraryError("The icon library is not available.");
+              return;
+            }
+            setReplacementId(id);
+            setIconQuery("");
+            setIconCategory("All categories");
+            setLibraryTab("icons");
+            setOpenPanel("icons");
+          }} />
+          {!isPresenting && <QuickConnect api={api} elements={elements} selectedIds={selectedIds} onDrop={(draft, targetId) => {
+            try {
+              if (targetId) createQuickArrow(api, draft, targetId);
+              else duplicateQuickConnection(api, draft);
+              setLibraryError(null);
+              setReplacementId(null);
+            } catch (error) {
+              setLibraryError(`Could not create the connector: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }} />}
           <ArrowheadGrid api={api} rootRef={appShellRef} elements={elements} selectedIds={selectedIds} />
           <CanvasColors api={api} color={canvasColor} gridStyle={activeGridStyle} onGridStyleChange={changeGridStyle} isOpen={openPanel === "canvas"} onToggle={() => togglePanel("canvas")} />
           <div className="export-menu">
@@ -2016,6 +2337,9 @@ export default function App() {
                 <button disabled={exporting || !savedTemplates} onClick={downloadBackup} type="button">
                   Download editable backup
                 </button>
+                {isTauri() && <button onClick={() => void chooseBackupFolder()} type="button">
+                  {backupFolder ? "Change automatic backup folder" : "Choose automatic backup folder"}
+                </button>}
                 <button disabled={exporting || !savedTemplates} onClick={() => backupInputRef.current?.click()} type="button">
                   Restore backup alongside current work
                 </button>
@@ -2032,6 +2356,7 @@ export default function App() {
                   type="file"
                 />
                 <small>For PDF, choose Save as PDF in the print dialog.</small>
+                {backupFolder && <small>Automatic backups: {backupFolder}. Keeps the latest 20.</small>}
               </div>
             )}
           </div>
