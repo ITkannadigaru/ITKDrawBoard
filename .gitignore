@@ -17,6 +17,7 @@ src-tauri/gen/schemas
 /backups/
 /exports/
 /builds/
+/public/local-devicon-icons/
 
 .env*
 !.env.example

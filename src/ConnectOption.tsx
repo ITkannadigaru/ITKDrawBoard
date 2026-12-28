@@ -2,6 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawAPI } from "./excalidrawTypes";
+import { QUICK_PLACEHOLDER_FLAG } from "./quickConnection";
 
 const connectable = new Set(["rectangle", "diamond", "ellipse", "image", "text", "embeddable"]);
 
@@ -10,11 +11,13 @@ export default function ConnectOption({
   rootRef,
   elements,
   selectedIds,
+  onReplace,
 }: {
   api: ExcalidrawAPI;
   rootRef: RefObject<HTMLDivElement | null>;
   elements: readonly ExcalidrawElement[];
   selectedIds: readonly string[];
+  onReplace: (id: string) => void;
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const selected = selectedIds.length === 1
@@ -47,6 +50,7 @@ export default function ConnectOption({
 
   if (!visible || !container) return null;
   return createPortal(
+    <>
     <button
       className="curve-edit-button"
       onClick={() => {
@@ -57,7 +61,13 @@ export default function ConnectOption({
       type="button"
     >
       Connect to shape
-    </button>,
+    </button>
+    {selected?.type === "rectangle" && selected.customData?.[QUICK_PLACEHOLDER_FLAG] && !selected.locked && (
+      <button className="curve-edit-button" onClick={() => onReplace(selected.id)} type="button">
+        Replace with icon
+      </button>
+    )}
+    </>,
     container,
   );
 }

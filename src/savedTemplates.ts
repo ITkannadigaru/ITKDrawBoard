@@ -1,6 +1,26 @@
 import type { ExcalidrawElement, FileId } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFileData, BinaryFiles } from "@excalidraw/excalidraw/types";
 
+export function selectedTemplateElements(
+  elements: readonly ExcalidrawElement[],
+  selectedIds: Readonly<Record<string, boolean>>,
+): ExcalidrawElement[] {
+  const selected = new Set(elements.filter((element) => selectedIds[element.id] && !element.isDeleted).map((element) => element.id));
+  let added = true;
+  while (added) {
+    added = false;
+    for (const element of elements) {
+      if (element.isDeleted || selected.has(element.id)) continue;
+      if ((element.type === "text" && element.containerId && selected.has(element.containerId)) ||
+          (element.frameId && selected.has(element.frameId))) {
+        selected.add(element.id);
+        added = true;
+      }
+    }
+  }
+  return elements.filter((element) => selected.has(element.id));
+}
+
 export function duplicateTemplate(
   elements: readonly ExcalidrawElement[],
   files: BinaryFiles,

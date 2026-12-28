@@ -443,6 +443,7 @@ function addTemplate(
   nodes: DiagramNode[],
   surroundingElements: ExcalidrawElement[],
   connections: Connection[],
+  dropPosition?: { x: number; y: number },
 ) {
   const { arrows, boundArrows } = createConnections(nodes, connections);
   const elements = [
@@ -459,22 +460,30 @@ function addTemplate(
       : element;
   });
 
+  const [x1, y1, x2, y2] = getCommonBounds(elements);
+  const inserted = dropPosition
+    ? elements.map((element) => ({
+        ...element,
+        x: element.x + dropPosition.x - (x1 + x2) / 2,
+        y: element.y + dropPosition.y - (y1 + y2) / 2,
+      }))
+    : elements;
   api.updateScene({
-    elements: [...api.getSceneElements(), ...elements],
+    elements: [...api.getSceneElements(), ...inserted],
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
   });
-  api.scrollToContent(elements, { fitToContent: true, duration: 350 });
+  if (!dropPosition) api.scrollToContent(inserted, { fitToContent: true, duration: 350 });
 }
 
 async function addGitOpsPipeline(
   api: ExcalidrawAPI,
   icons: readonly ArchitectureIcon[],
   isCurrentPage: () => boolean,
-  position?: { x: number; y: number },
+  dropPosition?: { x: number; y: number },
 ) {
   const { width, height, scrollX, scrollY, zoom } = api.getAppState();
-  const centerX = position?.x ?? (width / 2 - scrollX) / zoom.value;
-  const centerY = position?.y ?? (height / 2 - scrollY) / zoom.value;
+  const centerX = (width / 2 - scrollX) / zoom.value;
+  const centerY = (height / 2 - scrollY) / zoom.value;
   const rows = [
     { service: "Frontend", offsetY: -230 },
     { service: "Backend", offsetY: -50 },
@@ -613,18 +622,18 @@ async function addGitOpsPipeline(
     ),
   ];
 
-  addTemplate(api, nodes, labels, connections);
+  addTemplate(api, nodes, labels, connections, dropPosition);
 }
 
 async function addAwsKubernetesArchitecture(
   api: ExcalidrawAPI,
   icons: readonly ArchitectureIcon[],
   isCurrentPage: () => boolean,
-  position?: { x: number; y: number },
+  dropPosition?: { x: number; y: number },
 ) {
   const { width, height, scrollX, scrollY, zoom } = api.getAppState();
-  const centerX = position?.x ?? (width / 2 - scrollX) / zoom.value;
-  const centerY = position?.y ?? (height / 2 - scrollY) / zoom.value;
+  const centerX = (width / 2 - scrollX) / zoom.value;
+  const centerY = (height / 2 - scrollY) / zoom.value;
   const placements: Placement[] = [
     {
       key: "devops",
@@ -779,7 +788,7 @@ async function addAwsKubernetesArchitecture(
     ),
   ];
 
-  addTemplate(api, nodes, [...vpc, ...cluster, ...labels], connections);
+  addTemplate(api, nodes, [...vpc, ...cluster, ...labels], connections, dropPosition);
 }
 
 export async function addArchitectureTemplate(
@@ -787,13 +796,13 @@ export async function addArchitectureTemplate(
   icons: readonly ArchitectureIcon[],
   template: "gitops" | "aws-kubernetes",
   isCurrentPage: () => boolean,
-  position?: { x: number; y: number },
+  dropPosition?: { x: number; y: number },
 ) {
   await document.fonts.load("13px Cascadia");
   if (!isCurrentPage()) throw new Error("The page changed before the template could be inserted.");
   if (template === "gitops") {
-    await addGitOpsPipeline(api, icons, isCurrentPage, position);
+    await addGitOpsPipeline(api, icons, isCurrentPage, dropPosition);
   } else {
-    await addAwsKubernetesArchitecture(api, icons, isCurrentPage, position);
+    await addAwsKubernetesArchitecture(api, icons, isCurrentPage, dropPosition);
   }
 }

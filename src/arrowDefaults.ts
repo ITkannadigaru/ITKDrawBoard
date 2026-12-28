@@ -2,9 +2,9 @@ import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawAPI } from "./excalidrawTypes";
 
 export const defaultArrowheads = {
-  currentItemArrowType: "elbow",
   currentItemStartArrowhead: null,
   currentItemEndArrowhead: "triangle",
+  currentItemArrowType: "elbow",
 } as const;
 
 export function resetArrowheadsOnToolChange(api: ExcalidrawAPI) {
@@ -13,9 +13,9 @@ export function resetArrowheadsOnToolChange(api: ExcalidrawAPI) {
     const enteredArrowTool = appState.activeTool.type === "arrow" && previousTool !== "arrow";
     previousTool = appState.activeTool.type;
     if (enteredArrowTool && (
-      appState.currentItemArrowType !== defaultArrowheads.currentItemArrowType ||
       appState.currentItemStartArrowhead !== defaultArrowheads.currentItemStartArrowhead ||
-      appState.currentItemEndArrowhead !== defaultArrowheads.currentItemEndArrowhead
+      appState.currentItemEndArrowhead !== defaultArrowheads.currentItemEndArrowhead ||
+      appState.currentItemArrowType !== defaultArrowheads.currentItemArrowType
     )) {
       api.updateScene({
         appState: defaultArrowheads,

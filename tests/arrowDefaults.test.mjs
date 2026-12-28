@@ -42,25 +42,31 @@ test("arrow defaults reset on tool entry but respect edits while the tool stays 
     updateScene: (update) => { updates.push(update); },
   };
   const unsubscribe = resetArrowheadsOnToolChange(api);
-  const emit = (type, arrowType, start, end) => listener([], {
+  const emit = (type, start, end, arrowType = "elbow") => listener([], {
     activeTool: { type },
-    currentItemArrowType: arrowType,
     currentItemStartArrowhead: start,
     currentItemEndArrowhead: end,
+    currentItemArrowType: arrowType,
   }, {});
 
-  emit("arrow", "sharp", "arrow", "circle");
+  emit("arrow", "arrow", "circle");
   assert.equal(updates.length, 1);
   assert.deepEqual(updates[0].appState, defaultArrowheads);
   assert.equal(updates[0].captureUpdate, "NEVER");
-  emit("arrow", "round", "diamond", "bar");
+  emit("arrow", "diamond", "bar");
   assert.equal(updates.length, 1);
-  emit("selection", "round", "diamond", "bar");
-  emit("arrow", "round", "diamond", "bar");
+  emit("selection", "diamond", "bar");
+  emit("arrow", "diamond", "bar");
   assert.equal(updates.length, 2);
-  emit("selection", "elbow", null, "triangle");
-  emit("arrow", "elbow", null, "triangle");
+  emit("selection", null, "triangle");
+  emit("arrow", null, "triangle");
   assert.equal(updates.length, 2);
+  emit("selection", null, "triangle", "round");
+  emit("arrow", null, "triangle", "round");
+  assert.equal(updates.length, 3);
+  assert.equal(updates[2].appState.currentItemArrowType, "elbow");
+  emit("arrow", null, "triangle", "sharp");
+  assert.equal(updates.length, 3);
   unsubscribe();
   assert.equal(unsubscribed, true);
 });

@@ -6,7 +6,7 @@ macOS WebView; it does not bundle Chromium.
 
 The existing Excalidraw canvas and local icon libraries remain the application
 frontend. Create and switch between independent pages using the page dropdown.
-**Manage** shows page thumbnails, drag-to-reorder and keyboard-accessible move
+**Manage** shows searchable page thumbnails, drag-to-reorder and keyboard-accessible move
 buttons, duplication, and page trash. The delete button moves the current page
 to trash; restore it there or explicitly delete it permanently. Trash has no
 automatic expiry. Rename the current page in its name field.
@@ -20,15 +20,22 @@ For GitHub Pages, set **Settings → Pages → Build and deployment → Source**
 **GitHub Actions**. The deployment workflow builds the app on pushes to `main`;
 publishing the repository root directly serves unbuilt source and will not work.
 
-Open **Icons & templates** and select **Icons** to browse the bundled collections, search or
+Use **Icons** and **Templates** beside the drawing toolbar to open the left-side
+library.
+Select **Icons** to browse the bundled collections, search or
 filter them, and click an icon or drag it onto the current page. Use **Show
-more icons** to browse beyond the first results. Search also understands common
-aliases. Star an entry for **Favorites**; **Recently used** tracks insertions.
+more icons** to browse beyond the first results. Search understands common
+aliases and ranks exact names before related results. Star an entry for **Favorites**; **Recently used** tracks insertions.
 Both lists are stored locally in the browser or desktop WebView.
-In the **Templates** tab, use **My architecture templates** to name and save the entire current page, then
-select and insert a copy on any page. Drag icons or starter, architecture, and
-saved templates onto the canvas to place them where you drop; clicking still
-inserts them at the canvas center. Templates include embedded images and are
+Select the desired objects on the canvas, then in **Templates → My architecture templates**
+enter a name and choose **Save selection as template**. Bound text and selected
+frame contents are included; select connectors too if you want to keep them.
+Alternatively, save the entire current page. Select a saved template and click or
+drag a copy onto any page. Your saved diagrams also appear with previews under
+**Start a diagram**. To replace a saved template with an updated selection, choose
+it in **My architecture templates** and select **Update from selection**; existing
+copies on pages do not change. Starter and architecture templates
+can also be clicked or dragged onto the canvas. Templates include embedded images and are
 stored in the same local IndexedDB as the pages. They are not synced; deleting a
 template does not affect drawings already inserted.
 Newly inserted icons include an editable name beneath the artwork, grouped
@@ -38,14 +45,24 @@ their saved settings. Icons that already contain their name do not
 receive a duplicate label. Existing drawings are not changed.
 The arrowhead controls show separate grids of available styles for the start
 and end of an arrow. When you select the arrow tool, new arrows default to an
-elbow connector, a flat start, and a filled triangle end; either arrowhead can
-be changed.
+elbow shape, a flat start, and a filled triangle end; each can be changed.
 Select a curved arrow and choose **Shape curve** to drag its points and segment
 handles; choose **Done shaping** or press Escape to finish.
 Select an individual shape and choose **Connect to shape** in its properties,
 then drag from it to another shape to use Excalidraw's native bound arrows.
+Select a shape or image and click a connection handle to create a connected copy
+in that direction. Drag a handle onto another item to snap to its midpoint, or
+onto empty canvas to position a copy with the same content and style. Select a
+connected rectangle and use **Replace with icon** to choose an icon while
+retaining its connections. Use the arrow's
+properties to switch between elbow and curved styles.
 Select text to apply editable title, heading, body, or code styles from the
 text toolbar. These presets do not add rich-text formatting.
+Use **Code block** in the toolbar to paste or write code and choose its language.
+Select the block and choose **Edit code block** to change or copy the original
+text, including indentation. Blocks are stored with the page and can be copied
+into templates; code is displayed, never executed. The language is a label, not
+syntax highlighting.
 For example, search `load balancer`, `loadbalancer`, `ELB`, `ALB`, or `NLB`
 to find the corresponding AWS load-balancing icons.
 
@@ -101,6 +118,22 @@ ITKDRAW_INCLUDE_LOCAL_AWS=1 ITKDRAW_INCLUDE_LOCAL_AZURE=1 ITKDRAW_INCLUDE_LOCAL_
 These local images are included in the GitHub Pages deployment. Review their
 rights and brand guidelines before publishing them.
 
+To add the local [Devicon](https://github.com/devicons/devicon) development SVGs,
+run the following with the flattened `svg-icons` folder inside its Devicon checkout
+(the parent must contain `devicon.json` and `LICENSE`):
+
+```sh
+node scripts/import-local-devicon-icons.mjs "/path/to/devicon/svg-icons"
+```
+
+Find them under **Icons → Development** or search by name, alias, or technology.
+Different variants are identified in the picker without adding variant suffixes to inserted
+labels; byte-identical SVGs for the same technology are shown once. The imported collection is Git-ignored and
+excluded from normal builds; include it in a personal build with
+`ITKDRAW_INCLUDE_LOCAL_DEVICON=1 npm run desktop:build:mac`. Devicon's MIT license
+is copied with the files; check applicable brand and trademark guidelines before
+redistributing logos.
+
 Technology entries without verified artwork are labeled **Logo unavailable**
 and insert a text label instead. The older collections are still available and
 marked **Legacy**; their artwork has not been independently reviewed for
@@ -142,6 +175,13 @@ can contain private drawing content and embedded images, so share it only with
 people you trust. It does not include separate local icon collections, favorites,
 or recently used icons. Closing the app during an in-progress restore is not
 recommended.
+
+On desktop, **Export → Choose automatic backup folder** enables backups to a
+folder you choose. The app backs up on opening and checks for changes every five
+minutes while it is running, retaining the latest 20 automatic backup files in
+that folder. Other files are left untouched. Errors are shown in the app; keep
+separate copies as well. A close warning appears when changes are unsaved or a
+save is in progress.
 
 ### Logo attribution and usage
 
