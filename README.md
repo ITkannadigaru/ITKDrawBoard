@@ -284,3 +284,5 @@ Unsigned personal builds may trigger macOS Gatekeeper. For local use, open the
 app using Finder's **Open** action and follow the macOS confirmation. Do not
 disable Gatekeeper globally. Distribution outside personal use requires proper
 code signing and notarization.
+
+updated the code
